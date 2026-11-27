@@ -8,19 +8,19 @@ from itl_dns_agent.hostinfo import read_hostname_and_domain, read_primary_ipv4_a
 
 def test_read_hostname_and_domain_splits_fqdn(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that a configured domain is split off the short hostname correctly."""
-    monkeypatch.setattr(socket, 'gethostname', lambda: 'ilt-spotinfo')
-    monkeypatch.setattr(socket, 'getfqdn', lambda: 'ilt-spotinfo.k8s.int.itlusions.nl')
+    monkeypatch.setattr(socket, 'gethostname', lambda: 'test-host')
+    monkeypatch.setattr(socket, 'getfqdn', lambda: 'test-host.k8s.int.itlusions.nl')
 
     hostname, domain = read_hostname_and_domain()
 
-    assert hostname == 'ilt-spotinfo'
+    assert hostname == 'test-host'
     assert domain == 'k8s.int.itlusions.nl'
 
 
 def test_read_hostname_and_domain_raises_when_no_domain_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that a host with no configured domain raises instead of returning an empty domain."""
-    monkeypatch.setattr(socket, 'gethostname', lambda: 'ilt-spotinfo')
-    monkeypatch.setattr(socket, 'getfqdn', lambda: 'ilt-spotinfo')
+    monkeypatch.setattr(socket, 'gethostname', lambda: 'test-host')
+    monkeypatch.setattr(socket, 'getfqdn', lambda: 'test-host')
 
     with pytest.raises(ValueError, match='no configured domain'):
         read_hostname_and_domain()

@@ -87,10 +87,11 @@ src/itl_dns_agent/
 tests/
 ```
 
-**Status: logica geïmplementeerd, nooit tegen een echte cluster gedraaid.** `ilt-spotinfo` is al
-voorbereid (DNS-search-domain `k8s.int.itlusions.nl` via NetworkManager, bevestigd met
-`hostname -f`/`hostname -d`), maar de Keycloak-kant (client, `allowed_dns_zone`-claim) en de
-Kubernetes-kant (OIDC-acceptatie, RBAC) zijn nog niet aangemaakt/bevestigd -- zie open punten.
+**Status: logica geïmplementeerd, nooit tegen een echte cluster gedraaid.** Een host moet een
+DNS-search-domain `k8s.int.itlusions.nl` geconfigureerd hebben (zodat `hostname -f`/`hostname -d`
+en `socket.getfqdn()` het juiste domein teruggeven) voordat deze daemon kan draaien. De
+Keycloak-kant (client, `allowed_dns_zone`-claim) en de Kubernetes-kant (OIDC-acceptatie, RBAC)
+zijn nog niet aangemaakt/bevestigd -- zie open punten.
 
 ## Open punten
 

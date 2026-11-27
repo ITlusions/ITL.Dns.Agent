@@ -51,14 +51,14 @@ def test_upsert_a_record_creates_a_dns_endpoint_for_the_host() -> None:
     backend = make_backend(fake_api)
     token = ScopedToken(access_token='test-token', allowed_zone='k8s.int.itlusions.nl')
 
-    backend.upsert_a_record(token, 'ilt-spotinfo', 'k8s.int.itlusions.nl', '10.99.2.192')
+    backend.upsert_a_record(token, 'test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
 
     assert len(fake_api.created_bodies) == 1
     endpoint = fake_api.created_bodies[0]['spec']['endpoints'][0]
-    assert endpoint['dnsName'] == 'ilt-spotinfo.k8s.int.itlusions.nl'
+    assert endpoint['dnsName'] == 'test-host.k8s.int.itlusions.nl'
     assert endpoint['recordType'] == 'A'
     assert endpoint['targets'] == ['10.99.2.192']
-    assert fake_api.created_bodies[0]['metadata']['name'] == 'ilt-spotinfo'
+    assert fake_api.created_bodies[0]['metadata']['name'] == 'test-host'
 
 
 def test_upsert_a_record_patches_an_existing_dns_endpoint_on_conflict() -> None:
@@ -67,7 +67,7 @@ def test_upsert_a_record_patches_an_existing_dns_endpoint_on_conflict() -> None:
     backend = make_backend(fake_api)
     token = ScopedToken(access_token='test-token', allowed_zone='k8s.int.itlusions.nl')
 
-    backend.upsert_a_record(token, 'ilt-spotinfo', 'k8s.int.itlusions.nl', '10.99.2.192')
+    backend.upsert_a_record(token, 'test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
 
     assert len(fake_api.created_bodies) == 0
     assert len(fake_api.patched_bodies) == 1
@@ -80,6 +80,6 @@ def test_upsert_a_record_rejects_a_domain_outside_the_tokens_scope() -> None:
     token = ScopedToken(access_token='test-token', allowed_zone='k8s.int.itlusions.nl')
 
     with pytest.raises(PermissionError, match='k8s.int.itlusions.nl'):
-        backend.upsert_a_record(token, 'ilt-spotinfo', 'int.itlusions.nl', '10.99.2.192')
+        backend.upsert_a_record(token, 'test-host', 'int.itlusions.nl', '10.99.2.192')
 
     assert len(fake_api.created_bodies) == 0

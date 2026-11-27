@@ -6,7 +6,7 @@ from itl_dns_agent.config import Settings
 ALL_ENV_VARS = {
     'KEYCLOAK_URL': 'https://keycloak.example.invalid',
     'KEYCLOAK_REALM': 'itlusions',
-    'KEYCLOAK_CLIENT_ID': 'ilt-spotinfo',
+    'KEYCLOAK_CLIENT_ID': 'test-host',
     'KEYCLOAK_CLIENT_SECRET': 'test-secret',
     'KUBERNETES_API_URL': 'https://talos-api.example.invalid:6443',
     'KUBERNETES_CA_CERT_PATH': '/etc/itl-dns-agent/ca.pem',

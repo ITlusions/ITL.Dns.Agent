@@ -1,8 +1,8 @@
 """Reads this machine's own hostname and domain, as configured via the DNS search domain.
 
-Confirmed on ilt-spotinfo (2026-11-27): the DNS search domain is set to k8s.int.itlusions.nl via
-NetworkManager (ipv4.dns-search), which both /etc/resolv.conf's `search` line and `hostname -d`
-reflect. socket.getfqdn() combines the short hostname with that search domain the same way.
+Relies on the host having a DNS search domain configured (e.g. via NetworkManager's
+ipv4.dns-search), which both /etc/resolv.conf's `search` line and `hostname -d` reflect.
+socket.getfqdn() combines the short hostname with that search domain the same way.
 """
 import socket
 
@@ -11,7 +11,7 @@ def read_hostname_and_domain() -> tuple[str, str]:
     """Read this machine's short hostname and its configured domain.
 
     Returns:
-        A tuple of (short hostname, domain), e.g. ("ilt-spotinfo", "k8s.int.itlusions.nl").
+        A tuple of (short hostname, domain), e.g. ("test-host", "k8s.int.itlusions.nl").
 
     Raises:
         ValueError: If the machine has no configured domain (socket.getfqdn() returns just the
