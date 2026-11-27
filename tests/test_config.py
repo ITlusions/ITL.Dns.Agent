@@ -7,7 +7,7 @@ ALL_ENV_VARS = {
     'KEYCLOAK_URL': 'https://keycloak.example.invalid',
     'KEYCLOAK_REALM': 'itlusions',
     'KEYCLOAK_CLIENT_ID': 'test-host',
-    'KEYCLOAK_CLIENT_SECRET': 'test-secret',
+    'KEYCLOAK_CLIENT_PRIVATE_KEY_PATH': '/etc/itl-dns-agent/client.key',
     'KUBERNETES_API_URL': 'https://talos-api.example.invalid:6443',
     'KUBERNETES_CA_CERT_PATH': '/etc/itl-dns-agent/ca.pem',
     'DNS_ENDPOINT_NAMESPACE': 'external-dns',
@@ -24,7 +24,7 @@ def test_from_env_builds_settings_from_all_variables(monkeypatch: pytest.MonkeyP
     assert settings.keycloak_url == ALL_ENV_VARS['KEYCLOAK_URL']
     assert settings.keycloak_realm == ALL_ENV_VARS['KEYCLOAK_REALM']
     assert settings.keycloak_client_id == ALL_ENV_VARS['KEYCLOAK_CLIENT_ID']
-    assert settings.keycloak_client_secret == ALL_ENV_VARS['KEYCLOAK_CLIENT_SECRET']
+    assert settings.keycloak_client_private_key_path == ALL_ENV_VARS['KEYCLOAK_CLIENT_PRIVATE_KEY_PATH']
     assert settings.kubernetes_api_url == ALL_ENV_VARS['KUBERNETES_API_URL']
     assert settings.kubernetes_ca_cert_path == ALL_ENV_VARS['KUBERNETES_CA_CERT_PATH']
     assert settings.dns_endpoint_namespace == ALL_ENV_VARS['DNS_ENDPOINT_NAMESPACE']

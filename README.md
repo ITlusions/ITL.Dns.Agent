@@ -65,16 +65,26 @@ host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNS
 
 The Keycloak token must determine: which domain/zone this specific host identity may mutate, and
 that the host may only register its **own** hostname (not an arbitrary other record). The obvious
-mechanism is a Keycloak client-credentials grant per host (or per host group), with a custom claim
-(e.g. `allowed_dns_zone`) that the backend validates before performing an update -- similar to how
+mechanism is a Keycloak client per host (or per host group), with a custom claim (e.g.
+`allowed_dns_zone`) that the backend validates before performing an update -- similar to how
 `infra` ([`SPOTinfo/infra`](https://github.com/SPOTinfo/infra)) uses realm roles to bound scope for
 ArgoCD/Argo Workflows.
+
+## Short-lived credentials: private_key_jwt, not a static client secret
+
+The daemon does **not** authenticate with a static `client_secret`. A shared secret, once on a
+host, stays valid indefinitely until someone manually revokes it, and is readable in plain text
+from the process environment. Instead, each host holds its own RSA private key and signs a fresh
+client assertion JWT (RFC 7523, `private_key_jwt`) for every token request: a couple of minutes'
+lifetime (`ASSERTION_LIFETIME_SECONDS` in `auth.py`), a unique `jti` so the same assertion can't be
+replayed, and the private key itself never leaves the host. Keycloak's client just needs the
+matching public key/certificate registered (client authentication: "Signed JWT").
 
 ## Layout
 
 ```
 src/itl_dns_agent/
-    auth.py            Keycloak client-credentials flow; reads the allowed_dns_zone claim
+    auth.py            private_key_jwt client auth with Keycloak; reads the allowed_dns_zone claim
     config.py          Settings, built from environment variables (Settings.from_env())
     hostinfo.py        Reads hostname/domain (socket.getfqdn()) and this host's own IPv4 address
     daemon.py          Entry point: wires auth + hostinfo + the backend together
@@ -86,9 +96,9 @@ tests/
 
 **Status: logic implemented, never run against a real cluster.** A host needs a DNS search domain
 of `k8s.int.itlusions.nl` configured (so that `hostname -f`/`hostname -d` and `socket.getfqdn()`
-return the right domain) before this daemon can run. The Keycloak side (client, `allowed_dns_zone`
-claim) and the Kubernetes side (OIDC acceptance, RBAC) have not been created/confirmed yet -- see
-the open points.
+return the right domain) before this daemon can run. The Keycloak side (client, its registered
+public key, and the `allowed_dns_zone` claim) and the Kubernetes side (OIDC acceptance, RBAC) have
+not been created/confirmed yet -- see the open points.
 
 ## Open points
 
@@ -96,9 +106,12 @@ the open points.
    Keycloak instance as an authentication method for out-of-cluster clients? Still to confirm --
    this is the central question, since the whole architecture depends on it.
    `kubernetes_ca_cert_path` in `Settings` also still needs to become a real path to the cluster CA.
-2. No Keycloak client with an `allowed_dns_zone` protocol mapper (the claim `auth.py` expects)
-   exists yet -- it still needs to be created, per host or host group, with the value
-   `k8s.int.itlusions.nl`.
+2. No Keycloak client exists yet with: client authentication set to "Signed JWT", this host's
+   public key/certificate registered, and an `allowed_dns_zone` protocol mapper (the claim
+   `auth.py` expects) with the value `k8s.int.itlusions.nl`. All of this still needs to be created,
+   per host or host group. The host's own private key (`KEYCLOAK_CLIENT_PRIVATE_KEY_PATH`) also
+   still needs generating and placing on the host with restrictive file permissions -- it is never
+   transmitted, but it is the one thing that must not leak.
 3. Which namespace should the `DNSEndpoint` resource go into (`DNS_ENDPOINT_NAMESPACE`), and how
    is the Keycloak token mapped to RBAC that allows *only* `DNSEndpoint` objects in that namespace?
    Does an OIDC-to-RBAC binding for Keycloak realm roles already exist in this cluster, or does it
