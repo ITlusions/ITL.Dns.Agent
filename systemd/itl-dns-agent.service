@@ -25,11 +25,16 @@ LoadCredentialEncrypted=client-key:/etc/itl-dns-agent/client-key.cred
 
 ExecStart=/opt/itl-dns-agent/venv/bin/python -m itl_dns_agent.daemon
 
-# No new privileges, no write access outside what the daemon actually needs.
+# No new privileges, no write access outside what the daemon actually needs. StateDirectory
+# creates (and is the one write exception under ProtectSystem=strict for) /var/lib/itl-dns-agent,
+# where state.py's last-registered-state file lives -- see docs/5-operations/5.3-periodic-runs.md
+# for why checking that file, before touching the Kubernetes API at all, is the point of running
+# this on a timer instead of only once.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+StateDirectory=itl-dns-agent
 
 [Install]
 WantedBy=multi-user.target

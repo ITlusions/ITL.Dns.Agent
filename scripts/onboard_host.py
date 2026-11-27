@@ -14,7 +14,8 @@ Workflow this implements (see docs/6-onboarding/6.1-onboarding-flow.md):
 6. On the target host: create a venv, install the kubernetes client library, write the
    certificate and cluster CA, encrypt the private key with systemd-creds (destroying the
    plaintext copy immediately -- see scripts/provision_credential.py), write the env file and a
-   systemd unit, then enable and start the service.
+   systemd unit, then enable and start the service and its timer (periodic re-check, interval
+   configurable with --interval; see docs/5-operations/5.3-periodic-runs.md).
 
 Does NOT make mTLS authentication itself work: kube-apiserver's --client-ca-file still needs to
 trust itl-workload-ca (confirmed not the case as of 2026-11-27, see docs/2-authentication/2.2-mtls.md).
@@ -55,9 +56,22 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+StateDirectory=itl-dns-agent
 
 [Install]
 WantedBy=multi-user.target
+"""
+
+SYSTEMD_TIMER_TEMPLATE = """[Unit]
+Description=Periodically re-check and, if needed, re-register ITL DNS Agent's A record
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={interval_minutes}min
+Unit=itl-dns-agent.service
+
+[Install]
+WantedBy=timers.target
 """
 
 
@@ -243,13 +257,16 @@ def deliver_and_encrypt_credentials(ssh_target: str, cert_pem: str, key_pem: str
     )
 
 
-def install_systemd_service(ssh_target: str, namespace: str, api_server_url: str) -> None:
-    """Write the env file and systemd unit on the target host, then enable and start the service.
+def install_systemd_service(ssh_target: str, namespace: str, api_server_url: str, interval_minutes: int) -> None:
+    """Write the env file, service unit, and timer on the target host, then enable and start both.
 
     Args:
         ssh_target: The SSH destination, e.g. "user@host".
         namespace: The namespace the DNSEndpoint resource lives in.
         api_server_url: The ITL Talos cluster's Kubernetes API server URL.
+        interval_minutes: How often the timer re-runs the service -- see
+            docs/5-operations/5.3-periodic-runs.md for why each run checks locally first whether
+            anything actually changed before calling the Kubernetes API.
     """
     env_contents = (
         'AUTH_STRATEGY=mtls\n'
@@ -261,7 +278,14 @@ def install_systemd_service(ssh_target: str, namespace: str, api_server_url: str
     ssh_pipe(ssh_target, f'sudo tee {REMOTE_CONFIG_DIR}/env > /dev/null', stdin_text=env_contents)
     unit_contents = SYSTEMD_UNIT_TEMPLATE.format(config_dir=REMOTE_CONFIG_DIR, install_dir=REMOTE_INSTALL_DIR)
     ssh_pipe(ssh_target, 'sudo tee /etc/systemd/system/itl-dns-agent.service > /dev/null', stdin_text=unit_contents)
-    ssh_pipe(ssh_target, 'sudo systemctl daemon-reload && sudo systemctl enable --now itl-dns-agent.service')
+    timer_contents = SYSTEMD_TIMER_TEMPLATE.format(interval_minutes=interval_minutes)
+    ssh_pipe(ssh_target, 'sudo tee /etc/systemd/system/itl-dns-agent.timer > /dev/null', stdin_text=timer_contents)
+    ssh_pipe(
+        ssh_target,
+        'sudo systemctl daemon-reload && '
+        'sudo systemctl enable --now itl-dns-agent.service && '
+        'sudo systemctl enable --now itl-dns-agent.timer',
+    )
 
 
 def main() -> None:
@@ -270,6 +294,10 @@ def main() -> None:
     parser.add_argument('hostname', help="The host's short hostname (must match its DNS search domain)")
     parser.add_argument('ssh_target', help='SSH destination for the host, e.g. user@10.99.2.192')
     parser.add_argument('--namespace', default='external-dns')
+    parser.add_argument(
+        '--interval', type=int, default=15, metavar='MINUTES',
+        help='How often (minutes) the installed timer re-checks and, if needed, re-registers the record. Default: 15.',
+    )
     args = parser.parse_args()
 
     require_itlc_login()
@@ -290,7 +318,7 @@ def main() -> None:
     print('Delivering and encrypting credentials...')
     deliver_and_encrypt_credentials(args.ssh_target, cert_pem, key_pem, ca_pem)
     print('Installing and starting the systemd service...')
-    install_systemd_service(args.ssh_target, args.namespace, api_server_url)
+    install_systemd_service(args.ssh_target, args.namespace, api_server_url, args.interval)
 
     print(f'Done. {args.hostname} is onboarded and the service is running (pending the mTLS cluster-trust fix, see docs/2-authentication/2.2-mtls.md).')
 

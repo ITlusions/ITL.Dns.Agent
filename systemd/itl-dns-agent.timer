@@ -1,0 +1,15 @@
+[Unit]
+Description=Periodically re-check and, if needed, re-register ITL DNS Agent's A record
+
+[Timer]
+# How often to run itl-dns-agent.service. Each run checks locally first (state.py) whether
+# anything actually changed since the last run, before calling the Kubernetes API at all -- see
+# docs/5-operations/5.3-periodic-runs.md. Override this interval per host with a drop-in:
+#   systemctl edit itl-dns-agent.timer
+# and set OnUnitActiveSec= there instead of editing this file directly.
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=itl-dns-agent.service
+
+[Install]
+WantedBy=timers.target

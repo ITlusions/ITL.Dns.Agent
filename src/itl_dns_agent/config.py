@@ -16,6 +16,7 @@ REQUIRED_ENV_VARS_BY_STRATEGY = {
     AUTH_STRATEGY_MTLS: ('CLIENT_CERT_PATH', 'CLIENT_KEY_PATH'),
     AUTH_STRATEGY_SERVICE_ACCOUNT_TOKEN: ('SERVICE_ACCOUNT_TOKEN_PATH',),
 }
+DEFAULT_STATE_FILE_PATH = '/var/lib/itl-dns-agent/state.json'
 
 
 @dataclass
@@ -38,6 +39,9 @@ class Settings:
         kubernetes_api_url: The ITL Talos cluster's Kubernetes API server URL.
         kubernetes_ca_cert_path: Path to the cluster's CA certificate, to verify the API server's TLS.
         dns_endpoint_namespace: The namespace the DNSEndpoint resource lives in.
+        state_file_path: Path to the local file tracking the last registered hostname/domain/IP
+            (see state.py), so a periodic run (systemd/itl-dns-agent.timer) can skip the API call
+            entirely when nothing has changed. Optional -- defaults to DEFAULT_STATE_FILE_PATH.
     """
 
     auth_strategy: str
@@ -47,6 +51,7 @@ class Settings:
     kubernetes_api_url: str
     kubernetes_ca_cert_path: str
     dns_endpoint_namespace: str
+    state_file_path: str
 
     @classmethod
     def from_env(cls) -> 'Settings':
@@ -85,4 +90,5 @@ class Settings:
             kubernetes_api_url=os.environ['KUBERNETES_API_URL'],
             kubernetes_ca_cert_path=os.environ['KUBERNETES_CA_CERT_PATH'],
             dns_endpoint_namespace=os.environ['DNS_ENDPOINT_NAMESPACE'],
+            state_file_path=os.environ.get('STATE_FILE_PATH', DEFAULT_STATE_FILE_PATH),
         )

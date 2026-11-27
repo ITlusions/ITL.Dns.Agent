@@ -1,7 +1,7 @@
 """Tests for building Settings from the environment."""
 import pytest
 
-from itl_dns_agent.config import Settings
+from itl_dns_agent.config import DEFAULT_STATE_FILE_PATH, Settings
 
 MTLS_ENV_VARS = {
     'AUTH_STRATEGY': 'mtls',
@@ -81,3 +81,23 @@ def test_from_env_raises_on_unknown_auth_strategy(monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(ValueError, match='Unknown AUTH_STRATEGY'):
         Settings.from_env()
+
+
+def test_from_env_defaults_state_file_path_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that STATE_FILE_PATH is optional, defaulting to DEFAULT_STATE_FILE_PATH."""
+    set_only(monkeypatch, MTLS_ENV_VARS)
+    monkeypatch.delenv('STATE_FILE_PATH', raising=False)
+
+    settings = Settings.from_env()
+
+    assert settings.state_file_path == DEFAULT_STATE_FILE_PATH
+
+
+def test_from_env_reads_state_file_path_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that an explicit STATE_FILE_PATH overrides the default."""
+    set_only(monkeypatch, MTLS_ENV_VARS)
+    monkeypatch.setenv('STATE_FILE_PATH', '/custom/state.json')
+
+    settings = Settings.from_env()
+
+    assert settings.state_file_path == '/custom/state.json'

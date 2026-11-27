@@ -140,9 +140,11 @@ cluster-level trust (see "Authentication" above).
 3. Which namespace should the `DNSEndpoint` resource go into (`DNS_ENDPOINT_NAMESPACE` /
    `charts/itl-dns-agent-host`'s `namespace` value)? `external-dns` (used in the live test) works;
    whether that is the *right* namespace long-term, rather than just a convenient one, is unresolved.
-4. Does this run as a systemd service that re-registers periodically (in case the IP or hostname
-   changes, or the certificate renews), or once at boot/install time? `daemon.py` currently does a
-   single run.
+4. ~~Does this run periodically, or once?~~ **Resolved** -- `daemon.py` checks locally first
+   (`state.py`) whether anything changed, skipping the Kubernetes API call when it hasn't, and
+   `systemd/itl-dns-agent.timer` runs it on a configurable interval. See
+   [5.3 Periodic runs](docs/5-operations/5.3-periodic-runs.md). Not yet installed against the
+   real cluster, though -- the live test ran the daemon manually, once.
 5. `external-dns` runs with `policy: sync`, which also *deletes* records no longer supplied by any
    source. If this daemon stops running (machine off, service broken) without cleanly removing its
    `DNSEndpoint` object, does `sync` remove the record on its own, or does an orphaned

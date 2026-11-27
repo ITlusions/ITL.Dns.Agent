@@ -26,6 +26,7 @@ def make_settings(auth_strategy: str, **overrides: str) -> Settings:
         'kubernetes_api_url': 'https://talos-api.example.invalid:6443',
         'kubernetes_ca_cert_path': '/etc/itl-dns-agent/ca.pem',
         'dns_endpoint_namespace': 'external-dns',
+        'state_file_path': '/var/lib/itl-dns-agent/state.json',
     }
     defaults.update(overrides)
     return Settings(**defaults)
