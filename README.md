@@ -78,22 +78,24 @@ implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRAT
 
 ### Only backend: DNSEndpoint CRD (read by the already-running external-dns)
 
-The daemon patches a pre-provisioned `DNSEndpoint` custom resource via the Kubernetes API,
+The daemon creates and maintains its own `DNSEndpoint` custom resource via the Kubernetes API,
 authenticated through whichever `AuthStrategy` is configured. No RFC2136/TSIG code of its own is
 needed -- `external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon
 never holds.
 
-**Deliberately patch-only, never create.** Kubernetes RBAC's `resourceNames` restriction -- the
-mechanism that actually confines a host to mutating only its own record -- only applies to
-get/update/patch/delete, never to create (the API server authorizes create before the object
-exists, so there is no name yet to restrict against). A Role granting unrestricted create on
-`dnsendpoints` would let a compromised host create, and so later patch, an object named after any
-*other* host in the same namespace. See the [`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm
-chart: whoever onboards a host installs it once, up front, creating that host's certificate,
-`DNSEndpoint` object, and a Role scoped with `resourceNames: [<hostname>]` to only `get`/`patch`,
-bound to a `User` subject matching the certificate's CN. This backend's `upsert_a_record` is
-therefore an update-only operation; a missing object surfaces as an error (the host was never
-provisioned), not as a silent create.
+**The chart grants permissions; the daemon creates its own resource.** The
+[`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm chart does *not* create a `DNSEndpoint` --
+it only grants RBAC and an identity (a ServiceAccount+token, or a certificate for `mtls`). The
+daemon itself calls `create`, and falls back to `patch` on a 409 conflict if the object already
+exists from a previous run.
+
+Kubernetes RBAC's `resourceNames` restriction never applies to `create` (the API server
+authorizes `create` before the object exists, so there is no name yet to restrict against) --
+only to `get`/`update`/`patch`/`delete`. This backend's RBAC role therefore grants `create`
+unscoped by name, and `get`/`patch` scoped to `resourceNames: [<hostname>]`. The accepted
+trade-off: a compromised host could create a `DNSEndpoint` under a name nobody has claimed yet,
+but can never overwrite an *existing* record belonging to another host -- `get`/`patch` still
+blocks that unconditionally. See [3.1 RBAC design](docs/3-authorization/3.1-rbac-design.md).
 
 **No longer built:** a direct BIND/RFC2136 backend (would have to share the TSIG secret with every
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend

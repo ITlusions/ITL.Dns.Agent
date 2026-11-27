@@ -1,24 +1,16 @@
 # One install of this chart provisions exactly one host. Install it once per host, before that
-# host's itl-dns-agent daemon runs for the first time -- see the main README's "Short-lived
-# credentials" and "Only backend" sections for why this chart only grants get/patch, never create.
+# host's itl-dns-agent daemon runs for the first time. This chart ONLY grants permissions
+# (RBAC, and an identity: a ServiceAccount+token or a certificate, depending on authStrategy) --
+# the daemon itself creates and maintains its DNSEndpoint object via the Kubernetes API. See
+# templates/rbac.yaml for why create and get/patch are granted with different scopes.
 
-# The short hostname the daemon reads via socket.gethostname() -- also used as the DNSEndpoint
-# object's name, the RBAC Role's resourceName, and (for authStrategy: mtls) this host's
-# certificate commonName.
+# The short hostname the daemon reads via socket.gethostname() -- also the RBAC Role's
+# resourceName for get/patch, and (for authStrategy: mtls) this host's certificate commonName.
 hostname: ""
 
-# The zone this host registers into. The only zone external-dns is actually scoped to today is
-# k8s.int.itlusions.nl -- see ITL.ExternalDNS's itl.externaldns/values.yaml.
-domain: k8s.int.itlusions.nl
-
-# The namespace external-dns's crd source reads DNSEndpoint objects from.
+# The namespace external-dns's crd source reads DNSEndpoint objects from -- where this host's
+# RBAC permissions apply.
 namespace: external-dns
-
-# Overwritten by the daemon's first real run; only here so the object is valid Kubernetes YAML
-# from the moment it's created.
-initialTarget: 0.0.0.0
-
-recordTTLSeconds: 300
 
 # "mtls" or "serviceAccountToken" -- must match the daemon's own AUTH_STRATEGY env var.
 #

@@ -1,21 +1,28 @@
-"""Patch a pre-provisioned DNSEndpoint custom resource, read by the already-running external-dns.
+"""Create or patch this host's own DNSEndpoint custom resource, read by the already-running
+external-dns.
 
 external-dns itself performs the RFC2136 update against BIND using its own TSIG secret; this
-backend never needs that secret, only Kubernetes RBAC to patch one specific DNSEndpoint object.
+backend never needs that secret, only Kubernetes RBAC to create/patch one specific DNSEndpoint
+object. The daemon creates and maintains the object itself -- the provisioning chart
+(charts/itl-dns-agent-host) only grants the permissions, it does not create a DNSEndpoint.
 
 Authenticates to the Kubernetes API through a pluggable AuthStrategy (see auth_strategies/) --
 either workload-to-workload mTLS or a ServiceAccount bearer token. See the README and
 auth_strategies/mtls.py for why both exist: mTLS is the intended long-term design, but needs a
 cluster-level CA-trust change that is not in place yet.
 
-Deliberately patch-only, never create: Kubernetes RBAC's `resourceNames` restriction -- which is
-what actually confines a host's identity to mutating only its own record -- only applies to
-get/update/patch/delete, never to create (the API server authorizes create before the object
-exists, so there is no name yet to restrict against). Each host's DNSEndpoint object must instead
-be provisioned once by whoever onboards the host (see charts/itl-dns-agent-host), before this
-backend ever runs for it; this backend only patches that already-existing object.
+Create, then patch on conflict: Kubernetes RBAC's `resourceNames` restriction -- the only thing
+that actually confines a host's identity to mutating its own *existing* record -- never applies
+to `create` (the API server authorizes create before the object exists, so there is no name yet
+to restrict against). This backend's RBAC role (charts/itl-dns-agent-host/templates/rbac.yaml)
+therefore grants `create` unscoped by name, accepting the resulting, narrower residual risk (a
+compromised host could create a DNSEndpoint under a name nobody has claimed yet) in exchange for
+not needing the object pre-provisioned. `get`/`patch` stay resourceNames-scoped, so an *existing*
+record -- the thing that actually resolves and could mislead something -- can never be
+overwritten by any host other than the one it already belongs to.
 """
 from kubernetes import client as k8s_client
+from kubernetes.client.rest import ApiException
 
 from itl_dns_agent.auth_strategies.base import AuthStrategy
 from itl_dns_agent.backends.base import DnsBackend
@@ -27,7 +34,7 @@ RECORD_TTL_SECONDS = 300
 
 
 class DnsEndpointBackend(DnsBackend):
-    """Updates an A record by patching a pre-provisioned DNSEndpoint custom resource."""
+    """Creates or updates an A record via this host's own DNSEndpoint custom resource."""
 
     def __init__(self, api_server_url: str, ca_cert_path: str, auth_strategy: AuthStrategy, namespace: str) -> None:
         """Configure the backend with how to reach the Kubernetes API.
@@ -56,18 +63,17 @@ class DnsEndpointBackend(DnsBackend):
         return k8s_client.CustomObjectsApi(k8s_client.ApiClient(configuration))
 
     def upsert_a_record(self, hostname: str, domain: str, ip_address: str) -> None:
-        """Update the A record for hostname.domain, pointing at ip_address.
+        """Create or update the A record for hostname.domain, pointing at ip_address.
 
         Args:
-            hostname: The host part of the record name; must match the pre-provisioned object's
-                name, which in turn must match this host's RBAC-bound identity.
+            hostname: The host part of the record name; also the DNSEndpoint object's own name.
             domain: The zone the record belongs to.
             ip_address: The IPv4 address to publish.
 
         Raises:
-            ApiException: If the Kubernetes API call fails, including a 404 if this host's
-                DNSEndpoint object has not been provisioned yet (see the module docstring), or a
-                403 if this host's identity does not match the RBAC resourceNames grant.
+            ApiException: If the Kubernetes API call fails for a reason other than the object
+                already existing (handled by patching it instead), e.g. a 403 if this host's
+                identity has neither the create nor the get/patch grant it needs.
         """
         body = {
             'apiVersion': f'{GROUP}/{VERSION}',
@@ -86,6 +92,11 @@ class DnsEndpointBackend(DnsBackend):
         }
 
         api = self._build_api()
-        api.patch_namespaced_custom_object(
-            group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, name=hostname, body=body,
-        )
+        try:
+            api.create_namespaced_custom_object(group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, body=body)
+        except ApiException as exc:
+            if exc.status != 409:
+                raise
+            api.patch_namespaced_custom_object(
+                group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, name=hostname, body=body,
+            )

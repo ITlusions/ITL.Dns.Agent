@@ -1,5 +1,17 @@
-# Deliberately get/patch only, resourceNames-scoped to this one host's own object -- never create.
-# See the main README's "Only backend" section for why create cannot be safely scoped this way.
+# This chart only grants permissions -- the daemon itself creates and maintains its DNSEndpoint
+# object via the Kubernetes API (see src/itl_dns_agent/backends/dns_endpoint.py); the chart does
+# not create one.
+#
+# Two separate rules, deliberately not merged, because they have different blast radii:
+#
+# - get/patch is resourceNames-scoped to this host's own object name. This is what actually
+#   confines a host to mutating only ITS OWN existing record -- a compromised host can never
+#   overwrite another host's DNSEndpoint, no matter what.
+# - create CANNOT be resourceNames-scoped at all: Kubernetes RBAC authorizes a create request
+#   before the object exists, so there is no name yet to restrict against. Granting create here
+#   therefore lets a host create a DNSEndpoint under ANY name that doesn't exist yet in this
+#   namespace -- it just can never overwrite one that's already there (get/patch still blocks
+#   that). This is an accepted trade-off, not an oversight: see the main README/docs for why.
 #
 # The RoleBinding subject depends on authStrategy (values.yaml): a ServiceAccount
 # (authStrategy: serviceAccountToken, the default -- see serviceaccount.yaml) or this host's
@@ -15,6 +27,9 @@ rules:
     resources: ["dnsendpoints"]
     resourceNames: [{{ .Values.hostname | quote }}]
     verbs: ["get", "patch"]
+  - apiGroups: ["externaldns.k8s.io"]
+    resources: ["dnsendpoints"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
