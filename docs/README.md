@@ -20,3 +20,6 @@ Numbered by topic, folders as `N-topic/`, files as `N.M-title.md` (the conventio
 - [5-operations](5-operations)
   - [5.1 Live test results](5-operations/5.1-live-test-results.md)
   - [5.2 Open points](5-operations/5.2-open-points.md)
+- [6-onboarding](6-onboarding)
+  - [6.1 Onboarding flow](6-onboarding/6.1-onboarding-flow.md)
+  - [6.2 itlc findings](6-onboarding/6.2-itlc-findings.md)
