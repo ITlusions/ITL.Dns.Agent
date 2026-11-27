@@ -1,38 +1,23 @@
-"""Entry point: authenticate, then register this host's own A record.
-
-Not yet implemented: depends on auth.authenticate and on a chosen backend, neither of which is
-implemented yet (see the README's open points).
-"""
-from itl_dns_agent.backends.base import DnsBackend
-from itl_dns_agent.backends.bind import BindBackend
-from itl_dns_agent.backends.kubernetes import KubernetesBackend
+"""Entry point: authenticate, then register this host's own A record via a DNSEndpoint resource."""
+from itl_dns_agent import hostinfo
+from itl_dns_agent.auth import authenticate
+from itl_dns_agent.backends.dns_endpoint import DnsEndpointBackend
 from itl_dns_agent.config import Settings
 
 
-def select_backend(settings: Settings) -> DnsBackend:
-    """Select the configured backend.
-
-    Args:
-        settings: The agent's settings, including which backend to use.
-
-    Returns:
-        The backend instance to use for this run.
-
-    Raises:
-        ValueError: If settings.backend names neither known backend.
-    """
-    if settings.backend == 'kubernetes':
-        return KubernetesBackend()
-    if settings.backend == 'bind':
-        return BindBackend()
-    msg = f'Unknown backend: {settings.backend}'
-    raise ValueError(msg)
-
-
 def main() -> None:
-    """Authenticate against Keycloak, then upsert this host's A record via the configured backend."""
-    msg = 'Reading real Settings (hostname/domain/ip detection) is not implemented yet'
-    raise NotImplementedError(msg)
+    """Authenticate against Keycloak, then upsert this host's A record via a DNSEndpoint resource."""
+    settings = Settings.from_env()
+    hostname, domain = hostinfo.read_hostname_and_domain()
+    ip_address = hostinfo.read_primary_ipv4_address()
+
+    token = authenticate(settings)
+    backend = DnsEndpointBackend(
+        api_server_url=settings.kubernetes_api_url,
+        ca_cert_path=settings.kubernetes_ca_cert_path,
+        namespace=settings.dns_endpoint_namespace,
+    )
+    backend.upsert_a_record(token, hostname, domain, ip_address)
 
 
 if __name__ == '__main__':

@@ -12,6 +12,9 @@ packages = [{ include = "itl_dns_agent", from = "src" }]
 
 [tool.poetry.dependencies]
 python = ">=3.11,<3.14"
+kubernetes = ">=31.0.0"
+requests = ">=2.31.0"
+pyjwt = ">=2.8.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0.0"

@@ -19,48 +19,49 @@ blanco volmacht om willekeurige records te zetten).
 
 ## Architectuur
 
+**Correctie (na onderzoek in de cluster):** `ITL.Operator.CoreDNS.Manager` staat niet geïnstalleerd
+-- dat was een aanname op basis van de repo-naam, niet op wat er echt draait. Geverifieerd: alleen
+`ITL.ExternalDNS` draait, en die is al geconfigureerd voor interne zones via RFC2136 tegen BIND
+(`itl.externaldns/values.yaml`):
+
+- Provider: `rfc2136`, tegen BIND op `192.168.1.241:5354` (`pandora`)
+- Zone: alleen `k8s.int.itlusions.nl` (TSIG-key `externaldns-int`, hmac-sha256) -- zie
+  [`ITL.Bind.Config`](https://github.com/ITlusions/ITL.Bind.Config)
+- Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** -- die laatste leest
+  `DNSEndpoint`-custom-resources (de `externaldns.k8s.io` CRD, gebundeld in de upstream chart) voor
+  records die niet aan een Service/Ingress/Route hangen.
+- `policy: sync`, `registry: txt`, `txtOwnerId: itl-talos`
+
+**Dit verandert de architectuur fundamenteel.** De `crd`-source betekent dat `external-dns` zelf al
+een mechanisme biedt om een los record te publiceren zonder dat de aanvrager de TSIG-secret of
+rechtstreekse BIND-toegang nodig heeft: gewoon een `DNSEndpoint`-object aanmaken in de cluster, en
+de al-draaiende `external-dns`-instantie zet dat om in de RFC2136-update. Dat is precies het gat
+tussen "geauthenticeerd" en "mag muteren" dat open punt 2 beschreef, en het is al opgelost door
+bestaande infrastructuur.
+
 ```mermaid
 flowchart LR
     Daemon["ITL.Dns.Agent\n(op de machine)"]
     KC["Keycloak\n(ITL Talos cluster IdP)"]
     Daemon -->|1. authenticeert, client-credentials\nof device-code flow| KC
-    KC -->|2. scoped token\n(welk domein/zone mag deze host)| Daemon
-    Daemon -->|3a. K8s-backend:\npatch/create DNSZone CR| K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
-    Daemon -->|3b. BIND-backend:\nRFC2136 dynamic update, TSIG| Bind["BIND9 (pandora)"]
-    K8sAPI --> CoreDNSOperator["ITL.Operator.CoreDNS.Manager\n(aggregeert DNSZone CR's naar CoreDNS)"]
+    KC -->|2. scoped token\n(RBAC: alleen DNSEndpoint\naanmaken in één namespace)| Daemon
+    Daemon -->|3. create DNSEndpoint CR| K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
+    K8sAPI --> ExternalDNS["external-dns\n(crd source, al draaiend)"]
+    ExternalDNS -->|RFC2136 + TSIG\n(externaldns-int)| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
 ```
 
-De daemon kent twee mogelijke backends voor het daadwerkelijk zetten van het record. Welke van de
-twee wordt gebruikt is **nog niet besloten** (zie Open punten) -- de code is daarom opgezet met een
-backend-interface (`backends/`) zodat dit later gekozen of zelfs per omgeving verschillend kan zijn,
-in plaats van die keuze nu al hard te coderen.
+### Enige backend: DNSEndpoint CRD (gelezen door de al-draaiende external-dns)
 
-### Backend A: Kubernetes (DNSZone CRD)
+De daemon maakt een `DNSEndpoint`-custom-resource aan via de Kubernetes API, geauthenticeerd met
+het Keycloak-token. Geen eigen RFC2136/TSIG-code nodig -- `external-dns` doet het daadwerkelijke
+DNS-werk, met een credential (de TSIG-secret) die de daemon nooit in handen krijgt. Scope wordt
+Kubernetes-RBAC: het token mag alleen `DNSEndpoint`-objecten aanmaken, in een vaste namespace
+(bijvoorbeeld `external-dns` zelf, of een eigen namespace die `external-dns` ook leest), niet
+willekeurige andere resources.
 
-Gebruikt de `DNSZone`-CRD die [`ITL.Operator.CoreDNS.Manager`](https://github.com/ITlusions/ITL.Operator.CoreDNS.Manager)
-al in de ITL Talos cluster beheert (die operator aggregeert alle `DNSZone`-resources, cluster-wide,
-naar één CoreDNS Corefile/ConfigMap). De daemon zou hier een A-record-entry aan toevoegen via de
-Kubernetes API, geauthenticeerd met het Keycloak-token (de Talos cluster's Kubernetes API accepteert
-OIDC-tokens van deze Keycloak-instantie als identity provider -- te bevestigen, zie open punten).
-
-**Voordeel:** hergebruikt bestaande infrastructuur (de operator draait al), geen nieuwe
-DNS-server-afhankelijkheid.
-**Nadeel:** CoreDNS (in-cluster) is niet noodzakelijk het DNS-pad dat machines buiten het cluster
-daadwerkelijk resolven -- te bevestigen of dit voor deze use-case (een losse VM) het juiste
-resolutiepad is.
-
-### Backend B: BIND (RFC2136 dynamic update)
-
-Gebruikt hetzelfde mechanisme als `ITL.ExternalDNS`: een RFC2136 dynamic update met een TSIG-key,
-rechtstreeks tegen BIND op `pandora` (zie [`ITL.Bind.Config`](https://github.com/ITlusions/ITL.Bind.Config)
-voor de zones en hun `update-policy`-grants). De enige dynamische zone daar is momenteel
-`k8s.int.itlusions.nl`, met TSIG-key `externaldns-int`.
-
-**Voordeel:** bewezen, al live patroon; geen onzekerheid over of het record daadwerkelijk resolvt.
-**Nadeel:** de TSIG-secret is een breed, niet per-host scoped geheim -- zie open punt 2 over hoe
-Keycloak-auth zich daar precies tot verhoudt (het idee is dat Keycloak bepaalt *of* en *welk*
-record deze specifieke host mag zetten, niet dat elke geauthenticeerde host de volledige
-TSIG-secret in handen krijgt).
+**Niet meer gebouwd:** een directe BIND/RFC2136-backend (zou de TSIG-secret moeten delen met elke
+host, exact het probleem dat de `DNSEndpoint`-route vermijdt) en de Kubernetes-DNSZone-CRD-backend
+(onderdeel van `ITL.Operator.CoreDNS.Manager`, dat niet draait).
 
 ## Scope-model (ontwerp, nog niet geïmplementeerd)
 
@@ -76,32 +77,37 @@ begrenzen voor ArgoCD/Argo Workflows.
 
 ```
 src/itl_dns_agent/
-    auth.py          Keycloak OIDC-authenticatie (client-credentials of device-code flow)
-    config.py         Instellingen: hostname, domein, Keycloak-realm/client, gekozen backend
-    daemon.py         Entry point: authenticeren, hostname+domein bepalen, backend aanroepen
+    auth.py            Keycloak client-credentials-flow; leest de allowed_dns_zone-claim
+    config.py          Settings, opgebouwd uit environment variables (Settings.from_env())
+    hostinfo.py        Leest hostname/domein (socket.getfqdn()) en het eigen IPv4-adres
+    daemon.py           Entry point: koppelt auth + hostinfo + de backend aan elkaar
     backends/
-        base.py       Gedeelde interface die beide backends implementeren
-        kubernetes.py  Backend A
-        bind.py        Backend B
+        base.py            Interface
+        dns_endpoint.py    Maakt/patcht een DNSEndpoint custom resource via de Kubernetes API
 tests/
 ```
 
+**Status: logica geïmplementeerd, nooit tegen een echte cluster gedraaid.** `ilt-spotinfo` is al
+voorbereid (DNS-search-domain `k8s.int.itlusions.nl` via NetworkManager, bevestigd met
+`hostname -f`/`hostname -d`), maar de Keycloak-kant (client, `allowed_dns_zone`-claim) en de
+Kubernetes-kant (OIDC-acceptatie, RBAC) zijn nog niet aangemaakt/bevestigd -- zie open punten.
+
 ## Open punten
 
-1. Welke backend wordt het eerste doelwit om daadwerkelijk te bouwen: Kubernetes (DNSZone CRD) of
-   BIND (RFC2136)? Beide, met een configuratie-switch?
-2. Hoe krijgt de daemon een TSIG-secret (backend B) of een Kubernetes-ServiceAccount-achtige
-   autorisatie (backend A) op basis van het Keycloak-token, zonder dat elke host de volledige,
-   brede TSIG-secret of volledige cluster-RBAC in handen krijgt? Is er een tussenlaag (een kleine
-   API die het Keycloak-token valideert en dan zelf, met zijn eigen bredere credential, de
-   daadwerkelijke update uitvoert) nodig, in plaats van de host rechtstreeks met BIND/K8s te laten
-   praten?
-3. Accepteert de ITL Talos cluster's Kubernetes API-server daadwerkelijk OIDC-tokens van deze
+1. Accepteert de ITL Talos cluster's Kubernetes API-server daadwerkelijk OIDC-tokens van deze
    Keycloak-instantie als authenticatiemethode voor losse, niet-in-cluster clients? Nog te
-   bevestigen.
-4. In welk domein/zone registreert een machine als deze (`ilt-spotinfo`, `10.99.2.192`) zichzelf --
-   is dat `int.itlusions.nl`, een subzone daarvan, of iets anders? En hoe wordt "het domein waarin
-   de machine is geconfigureerd" (uit het verzoek) precies afgeleid -- uit `/etc/resolv.conf`, een
-   los configuratiebestand, of een parameter die bij het installeren van de daemon wordt gezet?
-5. Draait dit als een systemd-service die periodiek herregistreert (voor het geval het IP of de
-   hostname wijzigt), of eenmalig bij boot/installatie?
+   bevestigen -- dit is de centrale vraag, want zonder dit werkt de hele architectuur niet.
+   `kubernetes_ca_cert_path` in `Settings` moet ook nog een echt pad naar de cluster-CA worden.
+2. Er bestaat nog geen Keycloak-client met een `allowed_dns_zone`-protocol-mapper (de claim die
+   `auth.py` verwacht) -- die moet nog aangemaakt worden, per host of hostgroep, met als waarde
+   `k8s.int.itlusions.nl`.
+3. In welke namespace moet de `DNSEndpoint`-resource komen (`DNS_ENDPOINT_NAMESPACE`), en hoe wordt
+   het Keycloak-token vertaald naar RBAC die *alleen* `DNSEndpoint`-objecten in die namespace
+   toestaat? Bestaat er al een Kubernetes OIDC-RBAC-koppeling voor Keycloak-realm-rollen in deze
+   cluster, of moet die nog gebouwd worden?
+4. Draait dit als een systemd-service die periodiek herregistreert (voor het geval het IP of de
+   hostname wijzigt), of eenmalig bij boot/installatie? `daemon.py` is nu een eenmalige run.
+5. `external-dns` draait met `policy: sync`, wat ook *verwijdert* records die niet meer door een
+   bron worden geleverd. Als deze daemon stopt met draaien (machine uit, service kapot) zonder het
+   `DNSEndpoint`-object netjes op te ruimen, verwijdert `sync` het record dan vanzelf, of blijft
+   een "wees"-`DNSEndpoint` oneindig bestaan? Relevant voor hoe betrouwbaar dit mechanisme is.
