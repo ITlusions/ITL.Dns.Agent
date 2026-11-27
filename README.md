@@ -51,11 +51,20 @@ flowchart LR
 
 ### Only backend: DNSEndpoint CRD (read by the already-running external-dns)
 
-The daemon creates a `DNSEndpoint` custom resource via the Kubernetes API, authenticated with the
-Keycloak token. No RFC2136/TSIG code of its own is needed -- `external-dns` does the actual DNS
-work, with a credential (the TSIG secret) the daemon never holds. Scope becomes Kubernetes RBAC:
-the token may only create `DNSEndpoint` objects, in a fixed namespace (e.g. `external-dns` itself,
-or a dedicated namespace `external-dns` also reads), not arbitrary other resources.
+The daemon patches a pre-provisioned `DNSEndpoint` custom resource via the Kubernetes API,
+authenticated with the Keycloak token. No RFC2136/TSIG code of its own is needed -- `external-dns`
+does the actual DNS work, with a credential (the TSIG secret) the daemon never holds.
+
+**Deliberately patch-only, never create.** Kubernetes RBAC's `resourceNames` restriction -- the
+mechanism that actually confines a host to mutating only its own record -- only applies to
+get/update/patch/delete, never to create (the API server authorizes create before the object
+exists, so there is no name yet to restrict against). A Role granting unrestricted create on
+`dnsendpoints` would let a compromised host create, and so later patch, an object named after any
+*other* host in the same namespace. See the [`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm
+chart: whoever onboards a host installs it once, up front, creating that host's `DNSEndpoint`
+object and a Role scoped with `resourceNames: [<hostname>]` to only `get`/`patch`. This backend's
+`upsert_a_record` is therefore an update-only operation; a missing object surfaces as an error
+(the host was never provisioned), not as a silent create.
 
 **No longer built:** a direct BIND/RFC2136 backend (would have to share the TSIG secret with every
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend

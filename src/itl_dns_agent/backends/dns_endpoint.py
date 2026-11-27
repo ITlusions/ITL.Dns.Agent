@@ -1,14 +1,23 @@
-"""Create a DNSEndpoint custom resource, read by the already-running external-dns (crd source).
+"""Patch a pre-provisioned DNSEndpoint custom resource, read by the already-running external-dns.
 
 external-dns itself performs the RFC2136 update against BIND using its own TSIG secret; this
-backend never needs that secret, only Kubernetes RBAC to create a DNSEndpoint object.
+backend never needs that secret, only Kubernetes RBAC to patch one specific DNSEndpoint object.
+
+Deliberately patch-only, never create: Kubernetes RBAC's `resourceNames` restriction -- which is
+what actually confines a host's identity to mutating only its own record -- only applies to
+get/update/patch/delete, never to create (the API server authorizes create before the object
+exists, so there is no name yet to restrict against). Letting a host create its own DNSEndpoint
+would therefore mean its RBAC role has to grant unrestricted create on the whole resource type,
+which lets a compromised host create (and so also, on a future run, patch) an object named after
+any other host. Each host's DNSEndpoint object must instead be provisioned once by whoever
+onboards the host (see manifests/dnsendpoint-rbac.yaml.example), before this backend ever runs for
+it; this backend only patches that already-existing object.
 
 Open point 1 in the README (whether the Talos cluster's API server accepts OIDC tokens from this
 Keycloak instance as authentication for an out-of-cluster client) is proven or disproven the first
 time this backend actually runs against the real cluster, not before.
 """
 from kubernetes import client as k8s_client
-from kubernetes.client.rest import ApiException
 
 from itl_dns_agent.auth import ScopedToken
 from itl_dns_agent.backends.base import DnsBackend
@@ -20,7 +29,7 @@ RECORD_TTL_SECONDS = 300
 
 
 class DnsEndpointBackend(DnsBackend):
-    """Upserts an A record by creating a DNSEndpoint custom resource for external-dns to pick up."""
+    """Updates an A record by patching a pre-provisioned DNSEndpoint custom resource."""
 
     def __init__(self, api_server_url: str, ca_cert_path: str, namespace: str) -> None:
         """Configure the backend with how to reach the Kubernetes API.
@@ -28,7 +37,7 @@ class DnsEndpointBackend(DnsBackend):
         Args:
             api_server_url: The ITL Talos cluster's Kubernetes API server URL.
             ca_cert_path: Path to the cluster's CA certificate, to verify the API server's TLS.
-            namespace: The namespace to create the DNSEndpoint resource in.
+            namespace: The namespace the DNSEndpoint resource lives in.
         """
         self._api_server_url = api_server_url
         self._ca_cert_path = ca_cert_path
@@ -51,18 +60,18 @@ class DnsEndpointBackend(DnsBackend):
         return k8s_client.CustomObjectsApi(k8s_client.ApiClient(configuration))
 
     def upsert_a_record(self, token: ScopedToken, hostname: str, domain: str, ip_address: str) -> None:
-        """Create or update the A record for hostname.domain, pointing at ip_address.
+        """Update the A record for hostname.domain, pointing at ip_address.
 
         Args:
             token: The scoped Keycloak token authorizing this mutation.
-            hostname: The host part of the record name; also used as the DNSEndpoint object's name.
+            hostname: The host part of the record name; must match the pre-provisioned object's name.
             domain: The zone the record belongs to; must match token.allowed_zone.
             ip_address: The IPv4 address to publish.
 
         Raises:
             PermissionError: If domain does not match the zone the token is scoped to.
-            ApiException: If the Kubernetes API call fails for a reason other than the object
-                already existing (handled by patching it instead).
+            ApiException: If the Kubernetes API call fails, including a 404 if this host's
+                DNSEndpoint object has not been provisioned yet (see the module docstring).
         """
         if domain != token.allowed_zone:
             msg = f'Token for this host is scoped to zone {token.allowed_zone}, not {domain}'
@@ -85,13 +94,6 @@ class DnsEndpointBackend(DnsBackend):
         }
 
         api = self._build_api(token)
-        try:
-            api.create_namespaced_custom_object(
-                group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, body=body,
-            )
-        except ApiException as exc:
-            if exc.status != 409:
-                raise
-            api.patch_namespaced_custom_object(
-                group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, name=hostname, body=body,
-            )
+        api.patch_namespaced_custom_object(
+            group=GROUP, version=VERSION, namespace=self._namespace, plural=PLURAL, name=hostname, body=body,
+        )

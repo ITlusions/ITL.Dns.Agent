@@ -1,0 +1,26 @@
+# Deliberately get/patch only, resourceNames-scoped to this one host's own object -- never create.
+# See the main README's "Only backend" section for why create cannot be safely scoped this way.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: itl-dns-agent-{{ .Values.hostname }}
+  namespace: {{ .Values.namespace }}
+rules:
+  - apiGroups: ["externaldns.k8s.io"]
+    resources: ["dnsendpoints"]
+    resourceNames: [{{ .Values.hostname | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: itl-dns-agent-{{ .Values.hostname }}
+  namespace: {{ .Values.namespace }}
+subjects:
+  - kind: User
+    name: {{ required "rbac.subjectName is required" .Values.rbac.subjectName | quote }}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: itl-dns-agent-{{ .Values.hostname }}
+  apiGroup: rbac.authorization.k8s.io

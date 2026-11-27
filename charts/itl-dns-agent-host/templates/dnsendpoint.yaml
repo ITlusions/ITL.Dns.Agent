@@ -1,0 +1,12 @@
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: {{ required "hostname is required" .Values.hostname }}
+  namespace: {{ .Values.namespace }}
+spec:
+  endpoints:
+    - dnsName: {{ .Values.hostname }}.{{ .Values.domain }}
+      recordTTL: {{ .Values.recordTTLSeconds }}
+      recordType: A
+      targets:
+        - {{ .Values.initialTarget }}

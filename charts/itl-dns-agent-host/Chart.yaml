@@ -1,0 +1,6 @@
+apiVersion: v2
+name: itl-dns-agent-host
+description: Per-host provisioning for ITL.Dns.Agent -- a DNSEndpoint object and an RBAC Role/RoleBinding scoped to only that one object, so a host can never mutate another host's DNS record.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

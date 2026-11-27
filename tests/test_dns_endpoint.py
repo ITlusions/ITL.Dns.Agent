@@ -1,4 +1,4 @@
-"""Tests for the DNSEndpoint backend's record body and create/patch logic."""
+"""Tests for the DNSEndpoint backend's record body and patch logic."""
 import pytest
 from kubernetes.client.rest import ApiException
 
@@ -7,23 +7,18 @@ from itl_dns_agent.backends.dns_endpoint import DnsEndpointBackend
 
 
 class FakeCustomObjectsApi:
-    """Records create/patch calls instead of talking to a real cluster."""
+    """Records patch calls instead of talking to a real cluster."""
 
-    def __init__(self, fail_create_with_conflict: bool = False) -> None:
-        self.fail_create_with_conflict = fail_create_with_conflict
-        self.created_bodies: list[dict] = []
+    def __init__(self, fail_patch_with_not_found: bool = False) -> None:
+        self.fail_patch_with_not_found = fail_patch_with_not_found
         self.patched_bodies: list[dict] = []
-
-    def create_namespaced_custom_object(self, group: str, version: str, namespace: str, plural: str, body: dict):
-        """Record the create call, or raise a 409 if configured to simulate an existing object."""
-        if self.fail_create_with_conflict:
-            raise ApiException(status=409)
-        self.created_bodies.append(body)
 
     def patch_namespaced_custom_object(
         self, group: str, version: str, namespace: str, plural: str, name: str, body: dict,
     ):
-        """Record the patch call."""
+        """Record the patch call, or raise a 404 if configured to simulate a missing object."""
+        if self.fail_patch_with_not_found:
+            raise ApiException(status=404)
         self.patched_bodies.append(body)
 
 
@@ -45,32 +40,34 @@ def make_backend(fake_api: FakeCustomObjectsApi) -> DnsEndpointBackend:
     return backend
 
 
-def test_upsert_a_record_creates_a_dns_endpoint_for_the_host() -> None:
-    """Test that a new host's A record is created as a DNSEndpoint naming it correctly."""
+def test_upsert_a_record_patches_the_hosts_own_dns_endpoint() -> None:
+    """Test that a host's A record is patched onto the DNSEndpoint object named after it."""
     fake_api = FakeCustomObjectsApi()
     backend = make_backend(fake_api)
     token = ScopedToken(access_token='test-token', allowed_zone='k8s.int.itlusions.nl')
 
     backend.upsert_a_record(token, 'test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
 
-    assert len(fake_api.created_bodies) == 1
-    endpoint = fake_api.created_bodies[0]['spec']['endpoints'][0]
+    assert len(fake_api.patched_bodies) == 1
+    endpoint = fake_api.patched_bodies[0]['spec']['endpoints'][0]
     assert endpoint['dnsName'] == 'test-host.k8s.int.itlusions.nl'
     assert endpoint['recordType'] == 'A'
     assert endpoint['targets'] == ['10.99.2.192']
-    assert fake_api.created_bodies[0]['metadata']['name'] == 'test-host'
+    assert fake_api.patched_bodies[0]['metadata']['name'] == 'test-host'
 
 
-def test_upsert_a_record_patches_an_existing_dns_endpoint_on_conflict() -> None:
-    """Test that re-registering an already-existing host patches instead of failing."""
-    fake_api = FakeCustomObjectsApi(fail_create_with_conflict=True)
+def test_upsert_a_record_raises_when_the_object_was_never_provisioned() -> None:
+    """Test that a missing DNSEndpoint object surfaces as an error instead of being created.
+
+    This backend deliberately never creates the object itself -- see the module docstring on why
+    create cannot be safely scoped by Kubernetes RBAC the way patch can.
+    """
+    fake_api = FakeCustomObjectsApi(fail_patch_with_not_found=True)
     backend = make_backend(fake_api)
     token = ScopedToken(access_token='test-token', allowed_zone='k8s.int.itlusions.nl')
 
-    backend.upsert_a_record(token, 'test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
-
-    assert len(fake_api.created_bodies) == 0
-    assert len(fake_api.patched_bodies) == 1
+    with pytest.raises(ApiException):
+        backend.upsert_a_record(token, 'test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
 
 
 def test_upsert_a_record_rejects_a_domain_outside_the_tokens_scope() -> None:
@@ -82,4 +79,4 @@ def test_upsert_a_record_rejects_a_domain_outside_the_tokens_scope() -> None:
     with pytest.raises(PermissionError, match='k8s.int.itlusions.nl'):
         backend.upsert_a_record(token, 'test-host', 'int.itlusions.nl', '10.99.2.192')
 
-    assert len(fake_api.created_bodies) == 0
+    assert len(fake_api.patched_bodies) == 0
