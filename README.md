@@ -1,114 +1,111 @@
 # ITL.Dns.Agent
 
-Een lokale daemon die op een machine draait, authenticeert tegen Keycloak (ITL Talos cluster's
-identity provider), en vervolgens -- binnen de scope die die authenticatie toestaat -- een DNS
-A-record voor zichzelf aanmaakt of bijwerkt, op basis van de eigen hostname en het domein waarin
-de machine is geconfigureerd.
+A local daemon that runs on a machine, authenticates against Keycloak (the ITL Talos cluster's
+identity provider), and then -- within the scope that authentication grants -- creates or updates
+a DNS A record for itself, based on its own hostname and the domain the machine is configured in.
 
-Status: **concept, nog niet geïmplementeerd.** Dit is een scaffold met een architectuurkeuze die
-nog niet is gemaakt (zie "Backends" hieronder) en open punten.
+Status: **concept, not yet fully implemented.** This is a scaffold with an architecture choice
+already made (see "Architecture" below) and open points still to resolve.
 
-## Waarom dit bestaat
+## Why this exists
 
-Machines die niet door Kubernetes zelf worden beheerd (losse VM's, zoals een Hyper-V-VM met een
-vast IP buiten een cluster) hebben geen automatische DNS-registratie. `external-dns`
-([`ITL.ExternalDNS`](https://github.com/ITlusions/ITL.ExternalDNS)) doet dit al voor
-Kubernetes Service/Ingress/Gateway-objecten, maar kent geen "losse machine" als bron. Deze daemon
-vult dat gat: de machine registreert zichzelf, geauthenticeerd en binnen een beperkte scope (geen
-blanco volmacht om willekeurige records te zetten).
+Machines not managed by Kubernetes itself (standalone VMs, such as a Hyper-V VM with a fixed IP
+outside any cluster) have no automatic DNS registration. `external-dns`
+([`ITL.ExternalDNS`](https://github.com/ITlusions/ITL.ExternalDNS)) already does this for
+Kubernetes Service/Ingress/Gateway objects, but has no notion of a "standalone machine" as a
+source. This daemon fills that gap: the machine registers itself, authenticated and within a
+limited scope (no blanket authority to set arbitrary records).
 
-## Architectuur
+## Architecture
 
-**Correctie (na onderzoek in de cluster):** `ITL.Operator.CoreDNS.Manager` staat niet geïnstalleerd
--- dat was een aanname op basis van de repo-naam, niet op wat er echt draait. Geverifieerd: alleen
-`ITL.ExternalDNS` draait, en die is al geconfigureerd voor interne zones via RFC2136 tegen BIND
-(`itl.externaldns/values.yaml`):
+**Correction (after investigating what actually runs in the cluster):** `ITL.Operator.CoreDNS.Manager`
+is not installed -- that was an assumption based on the repo name, not on what is actually
+deployed. Confirmed: only `ITL.ExternalDNS` runs, and it is already configured for internal zones
+via RFC2136 against BIND (`itl.externaldns/values.yaml`):
 
-- Provider: `rfc2136`, tegen BIND op `192.168.1.241:5354` (`pandora`)
-- Zone: alleen `k8s.int.itlusions.nl` (TSIG-key `externaldns-int`, hmac-sha256) -- zie
+- Provider: `rfc2136`, against BIND on `192.168.1.241:5354` (`pandora`)
+- Zone: only `k8s.int.itlusions.nl` (TSIG key `externaldns-int`, hmac-sha256) -- see
   [`ITL.Bind.Config`](https://github.com/ITlusions/ITL.Bind.Config)
-- Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** -- die laatste leest
-  `DNSEndpoint`-custom-resources (de `externaldns.k8s.io` CRD, gebundeld in de upstream chart) voor
-  records die niet aan een Service/Ingress/Route hangen.
+- Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** -- the last one reads
+  `DNSEndpoint` custom resources (the `externaldns.k8s.io` CRD, bundled in the upstream chart) for
+  records not tied to a Service/Ingress/Route.
 - `policy: sync`, `registry: txt`, `txtOwnerId: itl-talos`
 
-**Dit verandert de architectuur fundamenteel.** De `crd`-source betekent dat `external-dns` zelf al
-een mechanisme biedt om een los record te publiceren zonder dat de aanvrager de TSIG-secret of
-rechtstreekse BIND-toegang nodig heeft: gewoon een `DNSEndpoint`-object aanmaken in de cluster, en
-de al-draaiende `external-dns`-instantie zet dat om in de RFC2136-update. Dat is precies het gat
-tussen "geauthenticeerd" en "mag muteren" dat open punt 2 beschreef, en het is al opgelost door
-bestaande infrastructuur.
+**This changes the architecture fundamentally.** The `crd` source means `external-dns` itself
+already offers a mechanism to publish a standalone record without the requester needing the TSIG
+secret or direct BIND access: just create a `DNSEndpoint` object in the cluster, and the
+already-running `external-dns` instance turns that into the RFC2136 update. That is exactly the
+gap between "authenticated" and "authorized to mutate" that an earlier open point described, and
+it is already solved by existing infrastructure.
 
 ```mermaid
 flowchart LR
-    Daemon["ITL.Dns.Agent\n(op de machine)"]
+    Daemon["ITL.Dns.Agent\n(on the machine)"]
     KC["Keycloak\n(ITL Talos cluster IdP)"]
-    Daemon -->|1. authenticeert, client-credentials\nof device-code flow| KC
-    KC -->|2. scoped token\n(RBAC: alleen DNSEndpoint\naanmaken in één namespace)| Daemon
+    Daemon -->|1. authenticates, client-credentials\nor device-code flow| KC
+    KC -->|2. scoped token\n(RBAC: only allowed to create\nDNSEndpoint in one namespace)| Daemon
     Daemon -->|3. create DNSEndpoint CR| K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
-    K8sAPI --> ExternalDNS["external-dns\n(crd source, al draaiend)"]
+    K8sAPI --> ExternalDNS["external-dns\n(crd source, already running)"]
     ExternalDNS -->|RFC2136 + TSIG\n(externaldns-int)| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
 ```
 
-### Enige backend: DNSEndpoint CRD (gelezen door de al-draaiende external-dns)
+### Only backend: DNSEndpoint CRD (read by the already-running external-dns)
 
-De daemon maakt een `DNSEndpoint`-custom-resource aan via de Kubernetes API, geauthenticeerd met
-het Keycloak-token. Geen eigen RFC2136/TSIG-code nodig -- `external-dns` doet het daadwerkelijke
-DNS-werk, met een credential (de TSIG-secret) die de daemon nooit in handen krijgt. Scope wordt
-Kubernetes-RBAC: het token mag alleen `DNSEndpoint`-objecten aanmaken, in een vaste namespace
-(bijvoorbeeld `external-dns` zelf, of een eigen namespace die `external-dns` ook leest), niet
-willekeurige andere resources.
+The daemon creates a `DNSEndpoint` custom resource via the Kubernetes API, authenticated with the
+Keycloak token. No RFC2136/TSIG code of its own is needed -- `external-dns` does the actual DNS
+work, with a credential (the TSIG secret) the daemon never holds. Scope becomes Kubernetes RBAC:
+the token may only create `DNSEndpoint` objects, in a fixed namespace (e.g. `external-dns` itself,
+or a dedicated namespace `external-dns` also reads), not arbitrary other resources.
 
-**Niet meer gebouwd:** een directe BIND/RFC2136-backend (zou de TSIG-secret moeten delen met elke
-host, exact het probleem dat de `DNSEndpoint`-route vermijdt) en de Kubernetes-DNSZone-CRD-backend
-(onderdeel van `ITL.Operator.CoreDNS.Manager`, dat niet draait).
+**No longer built:** a direct BIND/RFC2136 backend (would have to share the TSIG secret with every
+host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend
+(part of `ITL.Operator.CoreDNS.Manager`, which is not running).
 
-## Scope-model (ontwerp, nog niet geïmplementeerd)
+## Scope model (design, not yet implemented)
 
-Het Keycloak-token moet bepalen: welk domein/zone deze specifieke host-identiteit mag muteren, en
-dat de host alleen zijn **eigen** hostname mag registreren (geen willekeurig ander record). Het
-voor de hand liggende mechanisme is een Keycloak client-credentials-grant per host (of per
-hostgroep), met een custom claim (bijv. `allowed_dns_zone`) die de backend valideert voordat een
-update wordt uitgevoerd -- vergelijkbaar met hoe `infra`
-([`SPOTinfo/infra`](https://github.com/SPOTinfo/infra)) realm-rollen gebruikt om scope te
-begrenzen voor ArgoCD/Argo Workflows.
+The Keycloak token must determine: which domain/zone this specific host identity may mutate, and
+that the host may only register its **own** hostname (not an arbitrary other record). The obvious
+mechanism is a Keycloak client-credentials grant per host (or per host group), with a custom claim
+(e.g. `allowed_dns_zone`) that the backend validates before performing an update -- similar to how
+`infra` ([`SPOTinfo/infra`](https://github.com/SPOTinfo/infra)) uses realm roles to bound scope for
+ArgoCD/Argo Workflows.
 
 ## Layout
 
 ```
 src/itl_dns_agent/
-    auth.py            Keycloak client-credentials-flow; leest de allowed_dns_zone-claim
-    config.py          Settings, opgebouwd uit environment variables (Settings.from_env())
-    hostinfo.py        Leest hostname/domein (socket.getfqdn()) en het eigen IPv4-adres
-    daemon.py           Entry point: koppelt auth + hostinfo + de backend aan elkaar
+    auth.py            Keycloak client-credentials flow; reads the allowed_dns_zone claim
+    config.py          Settings, built from environment variables (Settings.from_env())
+    hostinfo.py        Reads hostname/domain (socket.getfqdn()) and this host's own IPv4 address
+    daemon.py          Entry point: wires auth + hostinfo + the backend together
     backends/
         base.py            Interface
-        dns_endpoint.py    Maakt/patcht een DNSEndpoint custom resource via de Kubernetes API
+        dns_endpoint.py    Creates/patches a DNSEndpoint custom resource via the Kubernetes API
 tests/
 ```
 
-**Status: logica geïmplementeerd, nooit tegen een echte cluster gedraaid.** Een host moet een
-DNS-search-domain `k8s.int.itlusions.nl` geconfigureerd hebben (zodat `hostname -f`/`hostname -d`
-en `socket.getfqdn()` het juiste domein teruggeven) voordat deze daemon kan draaien. De
-Keycloak-kant (client, `allowed_dns_zone`-claim) en de Kubernetes-kant (OIDC-acceptatie, RBAC)
-zijn nog niet aangemaakt/bevestigd -- zie open punten.
+**Status: logic implemented, never run against a real cluster.** A host needs a DNS search domain
+of `k8s.int.itlusions.nl` configured (so that `hostname -f`/`hostname -d` and `socket.getfqdn()`
+return the right domain) before this daemon can run. The Keycloak side (client, `allowed_dns_zone`
+claim) and the Kubernetes side (OIDC acceptance, RBAC) have not been created/confirmed yet -- see
+the open points.
 
-## Open punten
+## Open points
 
-1. Accepteert de ITL Talos cluster's Kubernetes API-server daadwerkelijk OIDC-tokens van deze
-   Keycloak-instantie als authenticatiemethode voor losse, niet-in-cluster clients? Nog te
-   bevestigen -- dit is de centrale vraag, want zonder dit werkt de hele architectuur niet.
-   `kubernetes_ca_cert_path` in `Settings` moet ook nog een echt pad naar de cluster-CA worden.
-2. Er bestaat nog geen Keycloak-client met een `allowed_dns_zone`-protocol-mapper (de claim die
-   `auth.py` verwacht) -- die moet nog aangemaakt worden, per host of hostgroep, met als waarde
+1. Does the ITL Talos cluster's Kubernetes API server actually accept OIDC tokens from this
+   Keycloak instance as an authentication method for out-of-cluster clients? Still to confirm --
+   this is the central question, since the whole architecture depends on it.
+   `kubernetes_ca_cert_path` in `Settings` also still needs to become a real path to the cluster CA.
+2. No Keycloak client with an `allowed_dns_zone` protocol mapper (the claim `auth.py` expects)
+   exists yet -- it still needs to be created, per host or host group, with the value
    `k8s.int.itlusions.nl`.
-3. In welke namespace moet de `DNSEndpoint`-resource komen (`DNS_ENDPOINT_NAMESPACE`), en hoe wordt
-   het Keycloak-token vertaald naar RBAC die *alleen* `DNSEndpoint`-objecten in die namespace
-   toestaat? Bestaat er al een Kubernetes OIDC-RBAC-koppeling voor Keycloak-realm-rollen in deze
-   cluster, of moet die nog gebouwd worden?
-4. Draait dit als een systemd-service die periodiek herregistreert (voor het geval het IP of de
-   hostname wijzigt), of eenmalig bij boot/installatie? `daemon.py` is nu een eenmalige run.
-5. `external-dns` draait met `policy: sync`, wat ook *verwijdert* records die niet meer door een
-   bron worden geleverd. Als deze daemon stopt met draaien (machine uit, service kapot) zonder het
-   `DNSEndpoint`-object netjes op te ruimen, verwijdert `sync` het record dan vanzelf, of blijft
-   een "wees"-`DNSEndpoint` oneindig bestaan? Relevant voor hoe betrouwbaar dit mechanisme is.
+3. Which namespace should the `DNSEndpoint` resource go into (`DNS_ENDPOINT_NAMESPACE`), and how
+   is the Keycloak token mapped to RBAC that allows *only* `DNSEndpoint` objects in that namespace?
+   Does an OIDC-to-RBAC binding for Keycloak realm roles already exist in this cluster, or does it
+   still need to be built?
+4. Does this run as a systemd service that re-registers periodically (in case the IP or hostname
+   changes), or once at boot/install time? `daemon.py` currently does a single run.
+5. `external-dns` runs with `policy: sync`, which also *deletes* records no longer supplied by any
+   source. If this daemon stops running (machine off, service broken) without cleanly removing its
+   `DNSEndpoint` object, does `sync` remove the record on its own, or does an orphaned
+   `DNSEndpoint` persist indefinitely? Relevant to how reliable this mechanism is.
