@@ -1,0 +1,35 @@
+[Unit]
+Description=ITL DNS Agent -- registers this host's own A record
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/itl-dns-agent/env
+
+# Decrypted by systemd at service start into a tmpfs path only this service can read
+# ($CREDENTIALS_DIRECTORY/<name>), never a permanent plaintext file, never an environment
+# variable with the secret value itself. See scripts/provision_credential.py for how the .cred
+# file is produced -- systemd-creds --with-key=auto, TPM2-bound if a TPM is present on this host,
+# host-key-bound otherwise.
+#
+# Exactly one of these two lines applies, matching AUTH_STRATEGY in /etc/itl-dns-agent/env --
+# comment out the one that does not match.
+LoadCredentialEncrypted=sa-token:/etc/itl-dns-agent/sa-token.cred
+LoadCredentialEncrypted=client-key:/etc/itl-dns-agent/client-key.cred
+
+# Points the daemon at the decrypted credential's runtime path. Set the matching one in
+# /etc/itl-dns-agent/env instead of here if that is easier to keep in sync with AUTH_STRATEGY:
+#   SERVICE_ACCOUNT_TOKEN_PATH=%d/sa-token
+#   CLIENT_KEY_PATH=%d/client-key
+
+ExecStart=/opt/itl-dns-agent/venv/bin/python -m itl_dns_agent.daemon
+
+# No new privileges, no write access outside what the daemon actually needs.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

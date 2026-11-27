@@ -3,7 +3,8 @@
 # credentials" and "Only backend" sections for why this chart only grants get/patch, never create.
 
 # The short hostname the daemon reads via socket.gethostname() -- also used as the DNSEndpoint
-# object's name, the RBAC Role's resourceName, and this host's certificate commonName.
+# object's name, the RBAC Role's resourceName, and (for authStrategy: mtls) this host's
+# certificate commonName.
 hostname: ""
 
 # The zone this host registers into. The only zone external-dns is actually scoped to today is
@@ -19,13 +20,20 @@ initialTarget: 0.0.0.0
 
 recordTTLSeconds: 300
 
+# "mtls" or "serviceAccountToken" -- must match the daemon's own AUTH_STRATEGY env var.
+#
+# Confirmed 2026-11-27 against the real ITL Talos cluster: mtls got back HTTP 401 Unauthorized
+# (not 403), meaning kube-apiserver's --client-ca-file does not trust itl-workload-ca yet -- mtls
+# is the intended long-term design (see the main README), but is not usable until that cluster-
+# level trust is configured. serviceAccountToken needs no such change: every cluster trusts its
+# own ServiceAccount tokens automatically, and this is confirmed as the strategy that works today.
+authStrategy: serviceAccountToken
+
 certManager:
-  # itl-workload-ca-issuer, not itl-database-client-ca-issuer -- this is workload-to-workload
-  # mTLS (a host to the Kubernetes API), not CNPG client-cert auth. See ITL.CertManager.CA's
-  # README for why there are two separate intermediates and why mixing them up defeats the point.
-  # This same certificate is this host's mTLS client cert for the Kubernetes API -- there is no
-  # separate Keycloak-facing certificate; Kubernetes' own x509 client-cert auth is the only
-  # authentication this design uses.
+  # Only used when authStrategy: mtls. itl-workload-ca-issuer, not
+  # itl-database-client-ca-issuer -- this is workload-to-workload mTLS (a host to the Kubernetes
+  # API), not CNPG client-cert auth. See ITL.CertManager.CA's README for why there are two
+  # separate intermediates and why mixing them up defeats the point.
   issuerName: itl-workload-ca-issuer
   durationHours: 2160 # 90 days
   renewBeforeHours: 360 # 15 days

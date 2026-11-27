@@ -1,3 +1,4 @@
+{{- if eq .Values.authStrategy "mtls" }}
 # Issues this host's mTLS client certificate from ITL.CertManager.CA's itl-workload-ca-issuer
 # intermediate. commonName = this host's hostname, which is also the RBAC RoleBinding subject in
 # rbac.yaml -- Kubernetes' own x509 client-cert auth maps this certificate directly to that
@@ -5,6 +6,10 @@
 # cert-manager's own generation inside the cluster until someone extracts it for this host (see
 # the chart README's "Getting the private key onto the host" section -- that step is manual and
 # unresolved, since this host is not a pod that can mount the resulting Secret).
+#
+# NOT currently usable: confirmed 2026-11-27 against the real cluster that kube-apiserver does
+# not trust itl-workload-ca yet (a real request got HTTP 401, not 403). Rendered only when
+# authStrategy: mtls is explicitly chosen -- the default is serviceAccountToken, see values.yaml.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -22,3 +27,4 @@ spec:
   # main README's open points.
   duration: {{ .Values.certManager.durationHours }}h
   renewBefore: {{ .Values.certManager.renewBeforeHours }}h
+{{- end }}

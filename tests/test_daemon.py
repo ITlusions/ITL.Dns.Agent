@@ -7,8 +7,8 @@ from itl_dns_agent.daemon import main
 def test_main_raises_when_settings_are_not_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that main() fails fast with a clear error when required settings are missing."""
     for name in (
-        'CLIENT_CERT_PATH', 'CLIENT_KEY_PATH', 'KUBERNETES_API_URL', 'KUBERNETES_CA_CERT_PATH',
-        'DNS_ENDPOINT_NAMESPACE',
+        'AUTH_STRATEGY', 'CLIENT_CERT_PATH', 'CLIENT_KEY_PATH', 'SERVICE_ACCOUNT_TOKEN_PATH',
+        'KUBERNETES_API_URL', 'KUBERNETES_CA_CERT_PATH', 'DNS_ENDPOINT_NAMESPACE',
     ):
         monkeypatch.delenv(name, raising=False)
 

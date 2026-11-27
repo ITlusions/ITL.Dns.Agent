@@ -33,8 +33,7 @@ def make_backend(fake_api: FakeCustomObjectsApi) -> DnsEndpointBackend:
     backend = DnsEndpointBackend(
         api_server_url='https://talos-api.example.invalid:6443',
         ca_cert_path='/etc/itl-dns-agent/ca.pem',
-        client_cert_path='/etc/itl-dns-agent/client.crt',
-        client_key_path='/etc/itl-dns-agent/client.key',
+        auth_strategy=object(),  # never used: _build_api is replaced below
         namespace='external-dns',
     )
     backend._build_api = lambda: fake_api  # noqa: SLF001

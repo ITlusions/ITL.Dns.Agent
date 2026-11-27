@@ -1,9 +1,10 @@
 # Deliberately get/patch only, resourceNames-scoped to this one host's own object -- never create.
 # See the main README's "Only backend" section for why create cannot be safely scoped this way.
 #
-# The RoleBinding subject is this host's certificate commonName (set to .Values.hostname in
-# certificate.yaml) -- the same CN-based x509 client-cert-to-Kubernetes-user mapping
-# ITL.CertManager.CA already documents for CNPG, not a placeholder/OIDC-derived subject.
+# The RoleBinding subject depends on authStrategy (values.yaml): a ServiceAccount
+# (authStrategy: serviceAccountToken, the default -- see serviceaccount.yaml) or this host's
+# certificate commonName (authStrategy: mtls, the same CN-based x509 mapping ITL.CertManager.CA
+# already documents for CNPG -- not currently usable, see certificate.yaml).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -21,9 +22,15 @@ metadata:
   name: itl-dns-agent-{{ .Values.hostname }}
   namespace: {{ .Values.namespace }}
 subjects:
+{{- if eq .Values.authStrategy "serviceAccountToken" }}
+  - kind: ServiceAccount
+    name: itl-dns-agent-{{ .Values.hostname }}
+    namespace: {{ .Values.namespace }}
+{{- else }}
   - kind: User
     name: {{ .Values.hostname | quote }}
     apiGroup: rbac.authorization.k8s.io
+{{- end }}
 roleRef:
   kind: Role
   name: itl-dns-agent-{{ .Values.hostname }}

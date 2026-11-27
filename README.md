@@ -1,12 +1,16 @@
 # ITL.Dns.Agent
 
-A local daemon that runs on a machine and uses workload-to-workload mTLS to authenticate to the
-ITL Talos cluster's Kubernetes API, then -- within the scope that authentication grants -- creates
-or updates a DNS A record for itself, based on its own hostname and the domain the machine is
+A local daemon that runs on a machine and authenticates to the ITL Talos cluster's Kubernetes API
+through a pluggable strategy, then -- within the scope that authentication grants -- creates or
+updates a DNS A record for itself, based on its own hostname and the domain the machine is
 configured in.
 
-Status: **concept, not yet fully implemented.** This is a scaffold with an architecture choice
-already made (see "Architecture" below) and open points still to resolve.
+**Status: confirmed working end-to-end against the real cluster (2026-11-27)**, via the
+`service_account_token` auth strategy -- see "Authentication" below for why there are two
+strategies and which one actually works today. The `charts/itl-dns-agent-host` chart was
+installed for host `ilt-spotinfo`, the daemon ran on that real host (via a venv, not yet the
+systemd unit in `systemd/`), patched its `DNSEndpoint` object, and `external-dns` synced the
+change to BIND -- confirmed by a direct DNS query against `pandora` returning the new IP.
 
 ## Why this exists
 
@@ -41,29 +45,40 @@ into the RFC2136 update.
 flowchart LR
     Daemon["ITL.Dns.Agent\n(on the machine)"]
     K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
-    Daemon -->|mTLS: this host's own\nclient cert (itl-workload-ca)| K8sAPI
+    Daemon -->|ServiceAccount token\n(confirmed working)\nor mTLS (not yet)| K8sAPI
     K8sAPI --> ExternalDNS["external-dns\n(crd source, already running)"]
     ExternalDNS -->|RFC2136 + TSIG\n(externaldns-int)| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
 ```
 
-### Authentication: workload-to-workload mTLS, not Keycloak
+### Authentication: a pluggable strategy, not a single fixed one
 
 An earlier version of this design authenticated through Keycloak (client-credentials, later
 `private_key_jwt`) to get a token for the Kubernetes API. That added an OIDC round trip and an
 unconfirmed dependency: whether the Talos cluster's API server accepts OIDC tokens from Keycloak
-for an out-of-cluster client at all. **Replaced** with workload-to-workload mTLS: each host gets
-its own client certificate from [`ITL.CertManager.CA`](https://github.com/ITlusions/ITL.CertManager.CA)'s
-`itl-workload-ca-issuer` intermediate (`commonName` = the host's hostname), and Kubernetes' own
-native x509 client-certificate authentication maps that certificate directly to a Kubernetes
-`User` -- the same CN-based mTLS pattern `ITL.CertManager.CA` already documents and has confirmed
-working for CNPG's client-cert auth. No Keycloak, no OIDC, one less unconfirmed dependency.
+for an out-of-cluster client at all. **Replaced** with `src/itl_dns_agent/auth_strategies/`, two
+implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRATEGY` setting:
+
+- **`mtls`** ([`mtls.py`](src/itl_dns_agent/auth_strategies/mtls.py)): each host gets its own
+  client certificate from [`ITL.CertManager.CA`](https://github.com/ITlusions/ITL.CertManager.CA)'s
+  `itl-workload-ca-issuer` intermediate (`commonName` = the host's hostname), and Kubernetes'
+  native x509 client-certificate authentication maps that certificate directly to a Kubernetes
+  `User` -- the same CN-based mTLS pattern `ITL.CertManager.CA` already documents for CNPG's
+  client-cert auth. **Confirmed NOT working yet** (2026-11-27): a real request with a certificate
+  from this issuer got back `HTTP 401 Unauthorized`, not `403 Forbidden` -- the TLS handshake
+  succeeds, but kube-apiserver's `--client-ca-file` does not trust the `itl-workload-ca` chain.
+  This is the intended long-term design, kept for when that cluster-level trust is configured.
+- **`service_account_token`** ([`service_account_token.py`](src/itl_dns_agent/auth_strategies/service_account_token.py)):
+  a long-lived ServiceAccount bearer token, from a manually created Secret (Kubernetes 1.24+ no
+  longer auto-creates these). Every cluster trusts its own ServiceAccount tokens automatically --
+  no CA-trust change needed. **Confirmed working** end-to-end 2026-11-27. The chart's
+  `authStrategy` value defaults to this.
 
 ### Only backend: DNSEndpoint CRD (read by the already-running external-dns)
 
 The daemon patches a pre-provisioned `DNSEndpoint` custom resource via the Kubernetes API,
-authenticated with its own mTLS client certificate. No RFC2136/TSIG code of its own is needed --
-`external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon never
-holds.
+authenticated through whichever `AuthStrategy` is configured. No RFC2136/TSIG code of its own is
+needed -- `external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon
+never holds.
 
 **Deliberately patch-only, never create.** Kubernetes RBAC's `resourceNames` restriction -- the
 mechanism that actually confines a host to mutating only its own record -- only applies to
@@ -87,36 +102,39 @@ host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNS
 src/itl_dns_agent/
     config.py          Settings, built from environment variables (Settings.from_env())
     hostinfo.py        Reads hostname/domain (socket.getfqdn()) and this host's own IPv4 address
-    daemon.py          Entry point: wires hostinfo + the backend together
+    daemon.py          Entry point: wires hostinfo + an AuthStrategy + the backend together
+    auth_strategies/
+        base.py                     Interface
+        mtls.py                     Not usable yet -- see "Authentication" above
+        service_account_token.py    Confirmed working
     backends/
         base.py            Interface
-        dns_endpoint.py    Patches a DNSEndpoint custom resource via mTLS to the Kubernetes API
+        dns_endpoint.py    Patches a DNSEndpoint custom resource via the configured AuthStrategy
 tests/
-charts/itl-dns-agent-host/   Per-host provisioning: certificate, DNSEndpoint object, RBAC
+charts/itl-dns-agent-host/   Per-host provisioning: ServiceAccount/certificate, DNSEndpoint object, RBAC
+systemd/                     Unit + encrypted-credential provisioning for running this as a service
+scripts/provision_credential.py   Encrypts a secret with systemd-creds (TPM2-bound if available)
 ```
 
-**Status: logic implemented, never run against a real cluster.** A host needs a DNS search domain
-of `k8s.int.itlusions.nl` configured (so that `hostname -f`/`hostname -d` and `socket.getfqdn()`
-return the right domain) before this daemon can run. The chart in `charts/itl-dns-agent-host` has
-not been installed against a real cluster, and the host's certificate/key have not actually been
-delivered to a host yet -- see the open points.
+**Status:** see the confirmation at the top of this file. What has NOT yet been done: a systemd
+service install (the daemon so far only ran manually, via a venv), and the `mtls` strategy's
+cluster-level trust (see "Authentication" above).
 
 ## Open points
 
-1. Does the ITL Talos cluster's kube-apiserver's `--client-ca-file` (or equivalent aggregated
-   trust bundle) actually trust the `itl-workload-ca` chain, so it will accept this certificate
-   for client authentication at all? Still to confirm -- this is now the central question, since
-   the whole architecture depends on it. `KUBERNETES_CA_CERT_PATH` in `Settings` also still needs
-   to become a real path to the cluster's own CA (to verify the API server's TLS -- separate
-   concern from whether the API server trusts *our* client certificate).
-2. The certificate and private key cert-manager issues land in a Kubernetes `Secret`
-   (`itl-dns-agent-<hostname>-tls`) -- but this host is not a pod that can mount that Secret. How
-   does the private key actually get from that in-cluster Secret onto the standalone host? This is
-   a manual, unresolved step today (e.g. `kubectl get secret ... -o jsonpath` by whoever onboards
-   the host, copied over once), and it recurs on every renewal (`certManager.renewBeforeHours` in
-   the chart), not just at first provisioning.
+1. ~~Does kube-apiserver trust `itl-workload-ca`?~~ **Resolved (confirmed no)**, 2026-11-27 -- see
+   "Authentication" above. The `mtls` strategy stays unusable until that cluster-level change is
+   made; `service_account_token` is the working strategy until then.
+2. The ServiceAccount token (or, for `mtls`, the certificate's private key) needs to get from an
+   in-cluster `Secret` onto the standalone host -- this host is not a pod that can mount it. Today
+   this is a manual, one-time extraction (`kubectl get secret ... -o jsonpath=...`, then
+   `scripts/provision_credential.py` to encrypt it for systemd, per `systemd/README.md`). The
+   ServiceAccount token itself never expires (it is the legacy-style Secret-based token, not a
+   `TokenRequest`-API token with a TTL) -- a leaked token stays valid until the Secret is deleted.
+   Rotating to a short-lived, periodically-reminted token is a further improvement, not done yet.
 3. Which namespace should the `DNSEndpoint` resource go into (`DNS_ENDPOINT_NAMESPACE` /
-   `charts/itl-dns-agent-host`'s `namespace` value)?
+   `charts/itl-dns-agent-host`'s `namespace` value)? `external-dns` (used in the live test) works;
+   whether that is the *right* namespace long-term, rather than just a convenient one, is unresolved.
 4. Does this run as a systemd service that re-registers periodically (in case the IP or hostname
    changes, or the certificate renews), or once at boot/install time? `daemon.py` currently does a
    single run.
