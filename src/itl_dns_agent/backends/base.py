@@ -1,20 +1,17 @@
-"""Shared interface both DNS backends implement."""
+"""Shared interface the DNSEndpoint backend implements."""
 from abc import ABC, abstractmethod
-
-from itl_dns_agent.auth import ScopedToken
 
 
 class DnsBackend(ABC):
-    """A backend that can create or update a single A record for this host."""
+    """A backend that can update the A record for this host."""
 
     @abstractmethod
-    def upsert_a_record(self, token: ScopedToken, hostname: str, domain: str, ip_address: str) -> None:
+    def upsert_a_record(self, hostname: str, domain: str, ip_address: str) -> None:
         """Create or update the A record for hostname.domain, pointing at ip_address.
 
         Args:
-            token: The scoped Keycloak token authorizing this mutation.
             hostname: The host part of the record name.
-            domain: The zone the record belongs to; must match token.allowed_zone.
+            domain: The zone the record belongs to.
             ip_address: The IPv4 address to publish.
         """
         raise NotImplementedError

@@ -1,0 +1,24 @@
+# Issues this host's mTLS client certificate from ITL.CertManager.CA's itl-workload-ca-issuer
+# intermediate. commonName = this host's hostname, which is also the RBAC RoleBinding subject in
+# rbac.yaml -- Kubernetes' own x509 client-cert auth maps this certificate directly to that
+# Kubernetes User, no Keycloak/OIDC round trip involved. The private key never leaves
+# cert-manager's own generation inside the cluster until someone extracts it for this host (see
+# the chart README's "Getting the private key onto the host" section -- that step is manual and
+# unresolved, since this host is not a pod that can mount the resulting Secret).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: itl-dns-agent-{{ .Values.hostname }}
+  namespace: {{ .Values.namespace }}
+spec:
+  commonName: {{ .Values.hostname }}
+  secretName: itl-dns-agent-{{ .Values.hostname }}-tls
+  issuerRef:
+    name: {{ .Values.certManager.issuerName }}
+    kind: ClusterIssuer
+    group: cert-manager.io
+  # Short-lived on purpose -- cert-manager auto-renews, but renewal still needs the new key
+  # delivered to the host (this is not a pod that can just mount the renewed Secret); see the
+  # main README's open points.
+  duration: {{ .Values.certManager.durationHours }}h
+  renewBefore: {{ .Values.certManager.renewBeforeHours }}h

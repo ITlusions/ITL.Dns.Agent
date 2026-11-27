@@ -3,11 +3,10 @@
 # credentials" and "Only backend" sections for why this chart only grants get/patch, never create.
 
 # The short hostname the daemon reads via socket.gethostname() -- also used as the DNSEndpoint
-# object's name and the RBAC Role's resourceName.
+# object's name, the RBAC Role's resourceName, and this host's certificate commonName.
 hostname: ""
 
-# The zone this host is authorized to register into. Must match the allowed_dns_zone claim on
-# this host's Keycloak client; the only zone external-dns is actually scoped to today is
+# The zone this host registers into. The only zone external-dns is actually scoped to today is
 # k8s.int.itlusions.nl -- see ITL.ExternalDNS's itl.externaldns/values.yaml.
 domain: k8s.int.itlusions.nl
 
@@ -20,8 +19,13 @@ initialTarget: 0.0.0.0
 
 recordTTLSeconds: 300
 
-rbac:
-  # The OIDC subject/claim this cluster maps to a Kubernetes user for this host's Keycloak client.
-  # Placeholder: how Keycloak claims map to Kubernetes RBAC subjects in this cluster is still
-  # open point 1/3 in the main README, not a confirmed-working binding yet.
-  subjectName: ""
+certManager:
+  # itl-workload-ca-issuer, not itl-database-client-ca-issuer -- this is workload-to-workload
+  # mTLS (a host to the Kubernetes API), not CNPG client-cert auth. See ITL.CertManager.CA's
+  # README for why there are two separate intermediates and why mixing them up defeats the point.
+  # This same certificate is this host's mTLS client cert for the Kubernetes API -- there is no
+  # separate Keycloak-facing certificate; Kubernetes' own x509 client-cert auth is the only
+  # authentication this design uses.
+  issuerName: itl-workload-ca-issuer
+  durationHours: 2160 # 90 days
+  renewBeforeHours: 360 # 15 days
