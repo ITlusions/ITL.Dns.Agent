@@ -3,7 +3,7 @@
 Confirmed NOT working yet against the real ITL Talos cluster (2026-11-27): a direct mTLS request
 with a certificate issued by ITL.CertManager.CA's itl-workload-ca-issuer got back
 HTTP 401 Unauthorized (not 403 Forbidden), meaning kube-apiserver's --client-ca-file does not
-currently trust the itl-workload-ca chain at all -- the TLS handshake succeeds, but the API server
+currently trust the itl-workload-ca chain at all - the TLS handshake succeeds, but the API server
 never recognizes the certificate as an identity. This strategy is kept because it is the right
 long-term design (see the README), but needs that cluster-level trust configured before it will
 actually authenticate; see ServiceAccountTokenAuthStrategy for a strategy that works today.

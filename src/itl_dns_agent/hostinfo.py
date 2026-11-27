@@ -23,7 +23,7 @@ def read_hostname_and_domain() -> tuple[str, str]:
     if fqdn == short_hostname:
         msg = (
             f'Host {short_hostname} has no configured domain (socket.getfqdn() returned the short '
-            'hostname unchanged) -- set a DNS search domain before running this agent'
+            'hostname unchanged) - set a DNS search domain before running this agent'
         )
         raise ValueError(msg)
 

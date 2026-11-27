@@ -1,8 +1,8 @@
 """Tracks the last successfully registered hostname/domain/IP, to skip redundant API calls.
 
 Run periodically (see systemd/itl-dns-agent.timer), most runs find nothing has changed. Checking
-that locally, before touching the Kubernetes API at all, avoids a create/patch call -- and the
-RBAC/auth round trip it needs -- on every single run when the host's IP and hostname are, as is
+that locally, before touching the Kubernetes API at all, avoids a create/patch call - and the
+RBAC/auth round trip it needs - on every single run when the host's IP and hostname are, as is
 normal, unchanged since the last run.
 """
 import json

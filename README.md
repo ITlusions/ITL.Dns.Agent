@@ -1,16 +1,16 @@
 # ITL.Dns.Agent
 
 A local daemon that runs on a machine and authenticates to the ITL Talos cluster's Kubernetes API
-through a pluggable strategy, then -- within the scope that authentication grants -- creates or
+through a pluggable strategy, then - within the scope that authentication grants - creates or
 updates a DNS A record for itself, based on its own hostname and the domain the machine is
 configured in.
 
 **Status: confirmed working end-to-end against the real cluster (2026-11-27)**, via the
-`service_account_token` auth strategy -- see "Authentication" below for why there are two
+`service_account_token` auth strategy - see "Authentication" below for why there are two
 strategies and which one actually works today. The `charts/itl-dns-agent-host` chart was
 installed for host `ilt-spotinfo`, the daemon ran on that real host (via a venv, not yet the
 systemd unit in `systemd/`), patched its `DNSEndpoint` object, and `external-dns` synced the
-change to BIND -- confirmed by a direct DNS query against `pandora` returning the new IP.
+change to BIND - confirmed by a direct DNS query against `pandora` returning the new IP.
 
 See [`docs/`](docs/README.md) for the full numbered documentation (architecture, authentication,
 RBAC, credential storage, live-test results). This README stays a shorter overview.
@@ -27,14 +27,14 @@ limited scope (no blanket authority to set arbitrary records).
 ## Architecture
 
 **Correction (after investigating what actually runs in the cluster):** `ITL.Operator.CoreDNS.Manager`
-is not installed -- that was an assumption based on the repo name, not on what is actually
+is not installed - that was an assumption based on the repo name, not on what is actually
 deployed. Confirmed: only `ITL.ExternalDNS` runs, and it is already configured for internal zones
 via RFC2136 against BIND (`itl.externaldns/values.yaml`):
 
 - Provider: `rfc2136`, against BIND on `192.168.1.241:5354` (`pandora`)
-- Zone: only `k8s.int.itlusions.nl` (TSIG key `externaldns-int`, hmac-sha256) -- see
+- Zone: only `k8s.int.itlusions.nl` (TSIG key `externaldns-int`, hmac-sha256) - see
   [`ITL.Bind.Config`](https://github.com/ITlusions/ITL.Bind.Config)
-- Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** -- the last one reads
+- Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** - the last one reads
   `DNSEndpoint` custom resources (the `externaldns.k8s.io` CRD, bundled in the upstream chart) for
   records not tied to a Service/Ingress/Route.
 - `policy: sync`, `registry: txt`, `txtOwnerId: itl-talos`
@@ -65,14 +65,14 @@ implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRAT
   client certificate from [`ITL.CertManager.CA`](https://github.com/ITlusions/ITL.CertManager.CA)'s
   `itl-workload-ca-issuer` intermediate (`commonName` = the host's hostname), and Kubernetes'
   native x509 client-certificate authentication maps that certificate directly to a Kubernetes
-  `User` -- the same CN-based mTLS pattern `ITL.CertManager.CA` already documents for CNPG's
+  `User` - the same CN-based mTLS pattern `ITL.CertManager.CA` already documents for CNPG's
   client-cert auth. **Confirmed NOT working yet** (2026-11-27): a real request with a certificate
-  from this issuer got back `HTTP 401 Unauthorized`, not `403 Forbidden` -- the TLS handshake
+  from this issuer got back `HTTP 401 Unauthorized`, not `403 Forbidden` - the TLS handshake
   succeeds, but kube-apiserver's `--client-ca-file` does not trust the `itl-workload-ca` chain.
   This is the intended long-term design, kept for when that cluster-level trust is configured.
 - **`service_account_token`** ([`service_account_token.py`](src/itl_dns_agent/auth_strategies/service_account_token.py)):
   a long-lived ServiceAccount bearer token, from a manually created Secret (Kubernetes 1.24+ no
-  longer auto-creates these). Every cluster trusts its own ServiceAccount tokens automatically --
+  longer auto-creates these). Every cluster trusts its own ServiceAccount tokens automatically -
   no CA-trust change needed. **Confirmed working** end-to-end 2026-11-27. The chart's
   `authStrategy` value defaults to this.
 
@@ -80,21 +80,21 @@ implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRAT
 
 The daemon creates and maintains its own `DNSEndpoint` custom resource via the Kubernetes API,
 authenticated through whichever `AuthStrategy` is configured. No RFC2136/TSIG code of its own is
-needed -- `external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon
+needed - `external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon
 never holds.
 
 **The chart grants permissions; the daemon creates its own resource.** The
-[`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm chart does *not* create a `DNSEndpoint` --
+[`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm chart does *not* create a `DNSEndpoint` -
 it only grants RBAC and an identity (a ServiceAccount+token, or a certificate for `mtls`). The
 daemon itself calls `create`, and falls back to `patch` on a 409 conflict if the object already
 exists from a previous run.
 
 Kubernetes RBAC's `resourceNames` restriction never applies to `create` (the API server
-authorizes `create` before the object exists, so there is no name yet to restrict against) --
+authorizes `create` before the object exists, so there is no name yet to restrict against) -
 only to `get`/`update`/`patch`/`delete`. This backend's RBAC role therefore grants `create`
 unscoped by name, and `get`/`patch` scoped to `resourceNames: [<hostname>]`. The accepted
 trade-off: a compromised host could create a `DNSEndpoint` under a name nobody has claimed yet,
-but can never overwrite an *existing* record belonging to another host -- `get`/`patch` still
+but can never overwrite an *existing* record belonging to another host - `get`/`patch` still
 blocks that unconditionally. See [3.1 RBAC design](docs/3-authorization/3.1-rbac-design.md).
 
 **No longer built:** a direct BIND/RFC2136 backend (would have to share the TSIG secret with every
@@ -110,7 +110,7 @@ src/itl_dns_agent/
     daemon.py          Entry point: wires hostinfo + an AuthStrategy + the backend together
     auth_strategies/
         base.py                     Interface
-        mtls.py                     Not usable yet -- see "Authentication" above
+        mtls.py                     Not usable yet - see "Authentication" above
         service_account_token.py    Confirmed working
     backends/
         base.py            Interface
@@ -127,24 +127,24 @@ cluster-level trust (see "Authentication" above).
 
 ## Open points
 
-1. ~~Does kube-apiserver trust `itl-workload-ca`?~~ **Resolved (confirmed no)**, 2026-11-27 -- see
+1. ~~Does kube-apiserver trust `itl-workload-ca`?~~ **Resolved (confirmed no)**, 2026-11-27 - see
    "Authentication" above. The `mtls` strategy stays unusable until that cluster-level change is
    made; `service_account_token` is the working strategy until then.
 2. The ServiceAccount token (or, for `mtls`, the certificate's private key) needs to get from an
-   in-cluster `Secret` onto the standalone host -- this host is not a pod that can mount it. Today
+   in-cluster `Secret` onto the standalone host - this host is not a pod that can mount it. Today
    this is a manual, one-time extraction (`kubectl get secret ... -o jsonpath=...`, then
    `scripts/provision_credential.py` to encrypt it for systemd, per `systemd/README.md`). The
    ServiceAccount token itself never expires (it is the legacy-style Secret-based token, not a
-   `TokenRequest`-API token with a TTL) -- a leaked token stays valid until the Secret is deleted.
+   `TokenRequest`-API token with a TTL) - a leaked token stays valid until the Secret is deleted.
    Rotating to a short-lived, periodically-reminted token is a further improvement, not done yet.
 3. Which namespace should the `DNSEndpoint` resource go into (`DNS_ENDPOINT_NAMESPACE` /
    `charts/itl-dns-agent-host`'s `namespace` value)? `external-dns` (used in the live test) works;
    whether that is the *right* namespace long-term, rather than just a convenient one, is unresolved.
-4. ~~Does this run periodically, or once?~~ **Resolved** -- `daemon.py` checks locally first
+4. ~~Does this run periodically, or once?~~ **Resolved** - `daemon.py` checks locally first
    (`state.py`) whether anything changed, skipping the Kubernetes API call when it hasn't, and
    `systemd/itl-dns-agent.timer` runs it on a configurable interval. See
    [5.3 Periodic runs](docs/5-operations/5.3-periodic-runs.md). Not yet installed against the
-   real cluster, though -- the live test ran the daemon manually, once.
+   real cluster, though - the live test ran the daemon manually, once.
 5. `external-dns` runs with `policy: sync`, which also *deletes* records no longer supplied by any
    source. If this daemon stops running (machine off, service broken) without cleanly removing its
    `DNSEndpoint` object, does `sync` remove the record on its own, or does an orphaned

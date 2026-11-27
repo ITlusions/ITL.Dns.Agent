@@ -27,7 +27,7 @@ class Settings:
     on auth_strategy; the other is left as an empty string.
 
     Args:
-        auth_strategy: Either "mtls" or "service_account_token" -- see the README for why both
+        auth_strategy: Either "mtls" or "service_account_token" - see the README for why both
             exist: mTLS is the intended long-term design, but needs a cluster-level CA-trust
             change (ITL Talos's kube-apiserver does not trust itl-workload-ca yet, confirmed
             2026-11-27: a real request got HTTP 401, not 403). The ServiceAccount token strategy
@@ -41,7 +41,7 @@ class Settings:
         dns_endpoint_namespace: The namespace the DNSEndpoint resource lives in.
         state_file_path: Path to the local file tracking the last registered hostname/domain/IP
             (see state.py), so a periodic run (systemd/itl-dns-agent.timer) can skip the API call
-            entirely when nothing has changed. Optional -- defaults to DEFAULT_STATE_FILE_PATH.
+            entirely when nothing has changed. Optional - defaults to DEFAULT_STATE_FILE_PATH.
     """
 
     auth_strategy: str

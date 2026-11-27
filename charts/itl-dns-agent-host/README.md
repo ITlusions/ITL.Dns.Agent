@@ -1,23 +1,25 @@
 # itl-dns-agent-host
 
 Per-host provisioning chart for [`ITL.Dns.Agent`](../../README.md). One install provisions
-exactly one host: the `DNSEndpoint` object the daemon patches, and an RBAC Role/RoleBinding scoped
-to only that one object (`get`/`patch`, `resourceNames: [<hostname>]` -- never `create`; see the
-main README for why).
+exactly one host's **permissions** - RBAC (`create` unscoped, plus `get`/`patch` scoped to
+`resourceNames: [<hostname>]`) and an identity (a ServiceAccount+token, or a certificate for
+`authStrategy: mtls`). It does not create a `DNSEndpoint` object; the daemon creates and
+maintains its own via the Kubernetes API. See the main README and
+[`docs/3-authorization`](../../docs/3-authorization) for why.
 
 ## Install (once per host, before that host's daemon runs for the first time)
 
 ```bash
-helm install itl-dns-agent-<hostname> . \
+helm upgrade --install itl-dns-agent-<hostname> . \
   --namespace external-dns \
-  --set hostname=<hostname> \
-  --set rbac.subjectName=<the OIDC subject this cluster maps to a Kubernetes user for this host>
+  --set hostname=<hostname>
 ```
 
-## Known gap: reconciliation would reset the record
+`authStrategy` defaults to `serviceAccountToken` (confirmed working - see
+[`docs/2-authentication/2.3`](../../docs/2-authentication/2.3-service-account-token.md)). Set
+`--set authStrategy=mtls` for the alternative, not usable yet until a cluster-level trust change
+is made (see [`docs/2-authentication/2.2`](../../docs/2-authentication/2.2-mtls.md)).
 
-If this chart is installed via a GitOps controller that reconciles it on a schedule (e.g. ArgoCD
-auto-sync), every reconcile re-applies `spec.endpoints[0].targets` from `values.yaml`'s
-`initialTarget`, overwriting whatever real IP the daemon's last run actually wrote. This chart
-does not solve that yet -- install it once, manually, outside of auto-sync, or leave it
-unreconciled after the first apply, until this is addressed.
+See [`docs/6-onboarding/6.1`](../../docs/6-onboarding/6.1-onboarding-flow.md) for the full
+one-line install that wraps this chart install, certificate/token delivery, and the daemon's
+own systemd setup into a single command.

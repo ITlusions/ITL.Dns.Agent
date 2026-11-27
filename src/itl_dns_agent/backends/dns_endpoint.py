@@ -3,22 +3,22 @@ external-dns.
 
 external-dns itself performs the RFC2136 update against BIND using its own TSIG secret; this
 backend never needs that secret, only Kubernetes RBAC to create/patch one specific DNSEndpoint
-object. The daemon creates and maintains the object itself -- the provisioning chart
+object. The daemon creates and maintains the object itself - the provisioning chart
 (charts/itl-dns-agent-host) only grants the permissions, it does not create a DNSEndpoint.
 
-Authenticates to the Kubernetes API through a pluggable AuthStrategy (see auth_strategies/) --
+Authenticates to the Kubernetes API through a pluggable AuthStrategy (see auth_strategies/) -
 either workload-to-workload mTLS or a ServiceAccount bearer token. See the README and
 auth_strategies/mtls.py for why both exist: mTLS is the intended long-term design, but needs a
 cluster-level CA-trust change that is not in place yet.
 
-Create, then patch on conflict: Kubernetes RBAC's `resourceNames` restriction -- the only thing
-that actually confines a host's identity to mutating its own *existing* record -- never applies
+Create, then patch on conflict: Kubernetes RBAC's `resourceNames` restriction - the only thing
+that actually confines a host's identity to mutating its own *existing* record - never applies
 to `create` (the API server authorizes create before the object exists, so there is no name yet
 to restrict against). This backend's RBAC role (charts/itl-dns-agent-host/templates/rbac.yaml)
 therefore grants `create` unscoped by name, accepting the resulting, narrower residual risk (a
 compromised host could create a DNSEndpoint under a name nobody has claimed yet) in exchange for
 not needing the object pre-provisioned. `get`/`patch` stay resourceNames-scoped, so an *existing*
-record -- the thing that actually resolves and could mislead something -- can never be
+record - the thing that actually resolves and could mislead something - can never be
 overwritten by any host other than the one it already belongs to.
 """
 from kubernetes import client as k8s_client

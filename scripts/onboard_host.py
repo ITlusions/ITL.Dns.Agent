@@ -1,19 +1,19 @@
 """One-line install: provision mTLS trust and install the daemon on a new host, in one command.
 
 Workflow this implements (see docs/6-onboarding/6.1-onboarding-flow.md):
-1. Refuse to run unless `itlc whoami` succeeds -- proves a real, Keycloak-authenticated human is
+1. Refuse to run unless `itlc whoami` succeeds - proves a real, Keycloak-authenticated human is
    performing this, not an unattended/anonymous script. The identity it reports is printed for
    the audit trail, not otherwise used: the actual Kubernetes operations below use the operator's
    existing `itl` kubectl context (the same one used throughout this project's live testing),
    because itlc's own `configure oidc` kubeconfig integration does not yet actually merge a
-   working context (confirmed 2026-11-27, alpha-status bug) -- see docs/6-onboarding/6.2.
+   working context (confirmed 2026-11-27, alpha-status bug) - see docs/6-onboarding/6.2.
 2. helm upgrade --install the per-host chart (charts/itl-dns-agent-host) with authStrategy=mtls.
 3. Poll until cert-manager's Certificate for that host is Ready.
 4. Extract the certificate, private key, and cluster CA.
 5. Push the daemon's code and scripts/provision_credential.py to the target host over SSH.
 6. On the target host: create a venv, install the kubernetes client library, write the
    certificate and cluster CA, encrypt the private key with systemd-creds (destroying the
-   plaintext copy immediately -- see scripts/provision_credential.py), write the env file and a
+   plaintext copy immediately - see scripts/provision_credential.py), write the env file and a
    systemd unit, then enable and start the service and its timer (periodic re-check, interval
    configurable with --interval; see docs/5-operations/5.3-periodic-runs.md).
 
@@ -42,7 +42,7 @@ REMOTE_INSTALL_DIR = '/opt/itl-dns-agent'
 REMOTE_CONFIG_DIR = '/etc/itl-dns-agent'
 
 SYSTEMD_UNIT_TEMPLATE = """[Unit]
-Description=ITL DNS Agent -- registers this host's own A record
+Description=ITL DNS Agent - registers this host's own A record
 After=network-online.target
 Wants=network-online.target
 
@@ -86,7 +86,7 @@ def require_itlc_login() -> str:
     """
     result = subprocess.run(['itlc', 'whoami'], capture_output=True, text=True, check=False)
     if result.returncode != 0 or 'Username:' not in result.stdout:
-        print('itlc whoami failed -- run `itlc login` first. Refusing to onboard a host anonymously.')
+        print('itlc whoami failed - run `itlc login` first. Refusing to onboard a host anonymously.')
         sys.exit(1)
 
     username = next(line.split(':', 1)[1].strip() for line in result.stdout.splitlines() if line.startswith('Username:'))
@@ -264,7 +264,7 @@ def install_systemd_service(ssh_target: str, namespace: str, api_server_url: str
         ssh_target: The SSH destination, e.g. "user@host".
         namespace: The namespace the DNSEndpoint resource lives in.
         api_server_url: The ITL Talos cluster's Kubernetes API server URL.
-        interval_minutes: How often the timer re-runs the service -- see
+        interval_minutes: How often the timer re-runs the service - see
             docs/5-operations/5.3-periodic-runs.md for why each run checks locally first whether
             anything actually changed before calling the Kubernetes API.
     """

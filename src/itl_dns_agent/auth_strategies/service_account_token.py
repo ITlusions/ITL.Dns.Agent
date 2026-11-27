@@ -4,11 +4,11 @@ Unlike mTLS (see mtls.py), this needs no cluster-level CA-trust change: every Ku
 trusts its own ServiceAccount tokens out of the box, because the API server issues and verifies
 them itself. Confirmed as the strategy that works today against the real ITL Talos cluster, while
 mTLS's required --client-ca-file change is still outstanding. The RBAC subject is then the
-ServiceAccount itself, not a certificate CN -- see charts/itl-dns-agent-host's authStrategy value.
+ServiceAccount itself, not a certificate CN - see charts/itl-dns-agent-host's authStrategy value.
 
 The token this strategy reads is a long-lived ServiceAccount token from a manually created Secret
 (Kubernetes 1.24+ no longer auto-creates these), not the auto-rotated projected token a pod would
-get -- this host is not a pod. See the chart's serviceaccount.yaml for how that Secret is created.
+get - this host is not a pod. See the chart's serviceaccount.yaml for how that Secret is created.
 """
 from pathlib import Path
 

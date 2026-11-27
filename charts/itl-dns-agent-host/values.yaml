@@ -1,21 +1,21 @@
 # One install of this chart provisions exactly one host. Install it once per host, before that
 # host's itl-dns-agent daemon runs for the first time. This chart ONLY grants permissions
-# (RBAC, and an identity: a ServiceAccount+token or a certificate, depending on authStrategy) --
+# (RBAC, and an identity: a ServiceAccount+token or a certificate, depending on authStrategy) -
 # the daemon itself creates and maintains its DNSEndpoint object via the Kubernetes API. See
 # templates/rbac.yaml for why create and get/patch are granted with different scopes.
 
-# The short hostname the daemon reads via socket.gethostname() -- also the RBAC Role's
+# The short hostname the daemon reads via socket.gethostname() - also the RBAC Role's
 # resourceName for get/patch, and (for authStrategy: mtls) this host's certificate commonName.
 hostname: ""
 
-# The namespace external-dns's crd source reads DNSEndpoint objects from -- where this host's
+# The namespace external-dns's crd source reads DNSEndpoint objects from - where this host's
 # RBAC permissions apply.
 namespace: external-dns
 
-# "mtls" or "serviceAccountToken" -- must match the daemon's own AUTH_STRATEGY env var.
+# "mtls" or "serviceAccountToken" - must match the daemon's own AUTH_STRATEGY env var.
 #
 # Confirmed 2026-11-27 against the real ITL Talos cluster: mtls got back HTTP 401 Unauthorized
-# (not 403), meaning kube-apiserver's --client-ca-file does not trust itl-workload-ca yet -- mtls
+# (not 403), meaning kube-apiserver's --client-ca-file does not trust itl-workload-ca yet - mtls
 # is the intended long-term design (see the main README), but is not usable until that cluster-
 # level trust is configured. serviceAccountToken needs no such change: every cluster trusts its
 # own ServiceAccount tokens automatically, and this is confirmed as the strategy that works today.
@@ -23,7 +23,7 @@ authStrategy: serviceAccountToken
 
 certManager:
   # Only used when authStrategy: mtls. itl-workload-ca-issuer, not
-  # itl-database-client-ca-issuer -- this is workload-to-workload mTLS (a host to the Kubernetes
+  # itl-database-client-ca-issuer - this is workload-to-workload mTLS (a host to the Kubernetes
   # API), not CNPG client-cert auth. See ITL.CertManager.CA's README for why there are two
   # separate intermediates and why mixing them up defeats the point.
   issuerName: itl-workload-ca-issuer
