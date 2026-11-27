@@ -12,6 +12,9 @@ installed for host `ilt-spotinfo`, the daemon ran on that real host (via a venv,
 systemd unit in `systemd/`), patched its `DNSEndpoint` object, and `external-dns` synced the
 change to BIND -- confirmed by a direct DNS query against `pandora` returning the new IP.
 
+See [`docs/`](docs/README.md) for the full numbered documentation (architecture, authentication,
+RBAC, credential storage, live-test results). This README stays a shorter overview.
+
 ## Why this exists
 
 Machines not managed by Kubernetes itself (standalone VMs, such as a Hyper-V VM with a fixed IP
