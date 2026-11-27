@@ -1,0 +1,30 @@
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "itl-dns-agent"
+version = "0.1.0"
+description = "Local daemon that authenticates against Keycloak and registers its own DNS A record"
+authors = ["ITlusions <dev@itlusions.com>"]
+readme = "README.md"
+packages = [{ include = "itl_dns_agent", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.14"
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.0.0"
+ruff = ">=0.15.0"
+mypy = ">=1.19.0"
+
+[tool.poetry.scripts]
+itl-dns-agent = "itl_dns_agent.daemon:main"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
