@@ -119,20 +119,22 @@ claimed yet, but can never overwrite an *existing* record belonging to another h
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend
 (part of `ITL.Operator.CoreDNS.Manager`, which is not running).
 
-### Target architecture: a broker API (goal, not yet built)
+### Target architecture: closing the create-scoping gap (goal, not yet built)
 
-Everything above describes hosts calling the Kubernetes API directly. The goal is to put a
-broker API in between: hosts authenticate to the broker, never to the Kubernetes API itself, and
-the broker - holding the one genuinely create-authorized credential - is what actually calls
-`create`/`patch`.
+Everything above describes hosts calling the Kubernetes API directly, with `create` granted
+unscoped by name (the accepted trade-off above). Two goals exist to close that gap properly,
+neither built yet:
 
-This closes the `create`-cannot-be-scoped-by-name gap above completely (an application-level
-check, not Kubernetes RBAC, can enforce "identity X may only request record X"), and means no
-host needs cluster network reachability, a cluster CA certificate, or its own Kubernetes RBAC
-objects at all.
+- **A broker API**: hosts authenticate to a broker, never to the Kubernetes API itself, and the
+  broker - holding the one genuinely create-authorized credential - is what actually calls
+  `create`/`patch`. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md).
+- **A signing issuer plus an admission webhook**: hosts keep talking directly to the Kubernetes
+  API, but first get a short-lived, signed authorization from an issuer, and a
+  `ValidatingWebhookConfiguration` rejects any `create`/`patch` without a valid, matching
+  signature. See [7.2](docs/7-target-architecture/7.2-signed-admission.md) for how this compares
+  to the full broker.
 
-See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md) for the target-state diagrams
-and open questions - nothing here is decided or built yet.
+Nothing here is decided or built yet.
 
 ## Layout
 
