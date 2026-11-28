@@ -128,11 +128,11 @@ neither built yet:
 - **A broker API**: hosts authenticate to a broker, never to the Kubernetes API itself, and the
   broker - holding the one genuinely create-authorized credential - is what actually calls
   `create`/`patch`. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md).
-- **A signing issuer plus an admission webhook**: hosts keep talking directly to the Kubernetes
-  API, but first get a short-lived, signed authorization from an issuer, and a
-  `ValidatingWebhookConfiguration` rejects any `create`/`patch` without a valid, matching
-  signature. See [7.2](docs/7-target-architecture/7.2-signed-admission.md) for how this compares
-  to the full broker.
+- **The same broker, plus an independent admission webhook**: the broker still makes every
+  `create`/`patch` call, but also signs a short-lived claim it attaches to each write, and a
+  `ValidatingWebhookConfiguration` independently verifies that claim on every write - including
+  the broker's own - as defense-in-depth against a bug or partial compromise in the broker
+  itself. See [7.2](docs/7-target-architecture/7.2-signed-admission.md).
 
 Nothing here is decided or built yet.
 
