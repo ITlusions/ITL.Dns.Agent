@@ -101,6 +101,17 @@ blocks that unconditionally. See [3.1 RBAC design](docs/3-authorization/3.1-rbac
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend
 (part of `ITL.Operator.CoreDNS.Manager`, which is not running).
 
+### Target architecture: a broker API (goal, not yet built)
+
+Everything above describes hosts calling the Kubernetes API directly. The goal is to put a
+broker API in between: hosts authenticate to the broker, never to the Kubernetes API itself, and
+the broker - holding the one genuinely create-authorized credential - is what actually calls
+`create`/`patch`. This closes the `create`-cannot-be-scoped-by-name gap above completely (an
+application-level check, not Kubernetes RBAC, can enforce "identity X may only request record
+X"), and means no host needs cluster network reachability, a cluster CA certificate, or its own
+Kubernetes RBAC objects at all. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md)
+for the target-state diagrams and open questions - nothing here is decided or built yet.
+
 ## Layout
 
 ```

@@ -24,3 +24,5 @@ Numbered by topic, folders as `N-topic/`, files as `N.M-title.md` (the conventio
 - [6-onboarding](6-onboarding)
   - [6.1 Onboarding flow](6-onboarding/6.1-onboarding-flow.md)
   - [6.2 itlc findings](6-onboarding/6.2-itlc-findings.md)
+- [7-target-architecture](7-target-architecture)
+  - [7.1 Broker API (goal, not yet built)](7-target-architecture/7.1-broker-api.md)
