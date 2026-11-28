@@ -4,7 +4,7 @@ Uses --with-key=auto: systemd itself picks a TPM2-bound key when a TPM is presen
 and transparently falls back to a host-only key (bound to this machine's own key material in
 /var/lib/systemd) when it is not. No TPM-detection logic needed here - systemd already does this.
 
-Confirmed 2026-11-27 on ilt-spotinfo: systemd 257 is present with +TPM2 support compiled in, but
+Confirmed 2026-11-27 on example-host: systemd 257 is present with +TPM2 support compiled in, but
 `systemd-analyze has-tpm2` reported "partial" (-firmware -driver) - no TPM device on this
 particular Hyper-V VM. --with-key=auto therefore falls back to the host key there today; enabling
 a vTPM in Hyper-V and re-running this script picks up TPM2 binding automatically, with no code

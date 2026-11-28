@@ -1,16 +1,19 @@
 # ITL.Dns.Agent
 
 A local daemon that runs on a machine and authenticates to the ITL Talos cluster's Kubernetes API
-through a pluggable strategy, then - within the scope that authentication grants - creates or
-updates a DNS A record for itself, based on its own hostname and the domain the machine is
-configured in.
+through a pluggable strategy.
+
+Then - within the scope that authentication grants - it creates or updates a DNS A record for
+itself, based on its own hostname and the domain the machine is configured in.
 
 **Status: confirmed working end-to-end against the real cluster (2026-11-27)**, via the
 `service_account_token` auth strategy - see "Authentication" below for why there are two
-strategies and which one actually works today. The `charts/itl-dns-agent-host` chart was
-installed for host `ilt-spotinfo`, the daemon ran on that real host (via a venv, not yet the
-systemd unit in `systemd/`), patched its `DNSEndpoint` object, and `external-dns` synced the
-change to BIND - confirmed by a direct DNS query against `pandora` returning the new IP.
+strategies and which one actually works today.
+
+The `charts/itl-dns-agent-host` chart was installed for host `example-host`, the daemon ran on
+that real host (via a venv, not yet the systemd unit in `systemd/`), patched its `DNSEndpoint`
+object, and `external-dns` synced the change to BIND - confirmed by a direct DNS query against
+`the-bind-host` returning the new IP.
 
 See [`docs/`](docs/README.md) for the full numbered documentation (architecture, authentication,
 RBAC, credential storage, live-test results). This README stays a shorter overview.
@@ -18,20 +21,25 @@ RBAC, credential storage, live-test results). This README stays a shorter overvi
 ## Why this exists
 
 Machines not managed by Kubernetes itself (standalone VMs, such as a Hyper-V VM with a fixed IP
-outside any cluster) have no automatic DNS registration. `external-dns`
-([`ITL.ExternalDNS`](https://github.com/ITlusions/ITL.ExternalDNS)) already does this for
-Kubernetes Service/Ingress/Gateway objects, but has no notion of a "standalone machine" as a
-source. This daemon fills that gap: the machine registers itself, authenticated and within a
-limited scope (no blanket authority to set arbitrary records).
+outside any cluster) have no automatic DNS registration.
+
+`external-dns` ([`ITL.ExternalDNS`](https://github.com/ITlusions/ITL.ExternalDNS)) already does
+this for Kubernetes Service/Ingress/Gateway objects, but has no notion of a "standalone machine"
+as a source.
+
+This daemon fills that gap: the machine registers itself, authenticated and within a limited
+scope (no blanket authority to set arbitrary records).
 
 ## Architecture
 
-**Correction (after investigating what actually runs in the cluster):** `ITL.Operator.CoreDNS.Manager`
-is not installed - that was an assumption based on the repo name, not on what is actually
-deployed. Confirmed: only `ITL.ExternalDNS` runs, and it is already configured for internal zones
-via RFC2136 against BIND (`itl.externaldns/values.yaml`):
+**Correction (after investigating what actually runs in the cluster):**
+`ITL.Operator.CoreDNS.Manager` is not installed - that was an assumption based on the repo name,
+not on what is actually deployed.
 
-- Provider: `rfc2136`, against BIND on `192.168.1.241:5354` (`pandora`)
+Confirmed: only `ITL.ExternalDNS` runs, and it is already configured for internal zones via
+RFC2136 against BIND (`itl.externaldns/values.yaml`):
+
+- Provider: `rfc2136`, against BIND on `203.0.113.10:5354` (`the-bind-host`)
 - Zone: only `k8s.int.itlusions.nl` (TSIG key `externaldns-int`, hmac-sha256) - see
   [`ITL.Bind.Config`](https://github.com/ITlusions/ITL.Bind.Config)
 - Sources: `service`, `ingress`, `gateway-httproute`, **`crd`** - the last one reads
@@ -40,9 +48,10 @@ via RFC2136 against BIND (`itl.externaldns/values.yaml`):
 - `policy: sync`, `registry: txt`, `txtOwnerId: itl-talos`
 
 The `crd` source means `external-dns` itself already offers a mechanism to publish a standalone
-record without the requester needing the TSIG secret or direct BIND access: just patch a
-`DNSEndpoint` object in the cluster, and the already-running `external-dns` instance turns that
-into the RFC2136 update.
+record without the requester needing the TSIG secret or direct BIND access.
+
+Just patch a `DNSEndpoint` object in the cluster, and the already-running `external-dns` instance
+turns that into the RFC2136 update.
 
 ```mermaid
 flowchart LR
@@ -50,16 +59,19 @@ flowchart LR
     K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
     Daemon -->|"ServiceAccount token\n(confirmed working)\nor mTLS (not yet)"| K8sAPI
     K8sAPI --> ExternalDNS["external-dns\n(crd source, already running)"]
-    ExternalDNS -->|"RFC2136 + TSIG\n(externaldns-int)"| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
+    ExternalDNS -->|"RFC2136 + TSIG\n(externaldns-int)"| Bind["BIND9 (the-bind-host)\nzone k8s.int.itlusions.nl"]
 ```
 
 ### Authentication: a pluggable strategy, not a single fixed one
 
 An earlier version of this design authenticated through Keycloak (client-credentials, later
-`private_key_jwt`) to get a token for the Kubernetes API. That added an OIDC round trip and an
-unconfirmed dependency: whether the Talos cluster's API server accepts OIDC tokens from Keycloak
-for an out-of-cluster client at all. **Replaced** with `src/itl_dns_agent/auth_strategies/`, two
-implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRATEGY` setting:
+`private_key_jwt`) to get a token for the Kubernetes API.
+
+That added an OIDC round trip and an unconfirmed dependency: whether the Talos cluster's API
+server accepts OIDC tokens from Keycloak for an out-of-cluster client at all.
+
+**Replaced** with `src/itl_dns_agent/auth_strategies/`, two implementations behind one
+`AuthStrategy` interface, selected by the `AUTH_STRATEGY` setting:
 
 - **`mtls`** ([`mtls.py`](src/itl_dns_agent/auth_strategies/mtls.py)): each host gets its own
   client certificate from [`ITL.CertManager.CA`](https://github.com/ITlusions/ITL.CertManager.CA)'s
@@ -79,23 +91,29 @@ implementations behind one `AuthStrategy` interface, selected by the `AUTH_STRAT
 ### Only backend: DNSEndpoint CRD (read by the already-running external-dns)
 
 The daemon creates and maintains its own `DNSEndpoint` custom resource via the Kubernetes API,
-authenticated through whichever `AuthStrategy` is configured. No RFC2136/TSIG code of its own is
-needed - `external-dns` does the actual DNS work, with a credential (the TSIG secret) the daemon
-never holds.
+authenticated through whichever `AuthStrategy` is configured.
+
+No RFC2136/TSIG code of its own is needed - `external-dns` does the actual DNS work, with a
+credential (the TSIG secret) the daemon never holds.
 
 **The chart grants permissions; the daemon creates its own resource.** The
 [`itl-dns-agent-host`](charts/itl-dns-agent-host) Helm chart does *not* create a `DNSEndpoint` -
-it only grants RBAC and an identity (a ServiceAccount+token, or a certificate for `mtls`). The
-daemon itself calls `create`, and falls back to `patch` on a 409 conflict if the object already
-exists from a previous run.
+it only grants RBAC and an identity (a ServiceAccount+token, or a certificate for `mtls`).
+
+The daemon itself calls `create`, and falls back to `patch` on a 409 conflict if the object
+already exists from a previous run.
 
 Kubernetes RBAC's `resourceNames` restriction never applies to `create` (the API server
 authorizes `create` before the object exists, so there is no name yet to restrict against) -
-only to `get`/`update`/`patch`/`delete`. This backend's RBAC role therefore grants `create`
-unscoped by name, and `get`/`patch` scoped to `resourceNames: [<hostname>]`. The accepted
-trade-off: a compromised host could create a `DNSEndpoint` under a name nobody has claimed yet,
-but can never overwrite an *existing* record belonging to another host - `get`/`patch` still
-blocks that unconditionally. See [3.1 RBAC design](docs/3-authorization/3.1-rbac-design.md).
+only to `get`/`update`/`patch`/`delete`.
+
+This backend's RBAC role therefore grants `create` unscoped by name, and `get`/`patch` scoped to
+`resourceNames: [<hostname>]`.
+
+The accepted trade-off: a compromised host could create a `DNSEndpoint` under a name nobody has
+claimed yet, but can never overwrite an *existing* record belonging to another host -
+`get`/`patch` still blocks that unconditionally. See
+[3.1 RBAC design](docs/3-authorization/3.1-rbac-design.md).
 
 **No longer built:** a direct BIND/RFC2136 backend (would have to share the TSIG secret with every
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend
@@ -106,11 +124,15 @@ host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNS
 Everything above describes hosts calling the Kubernetes API directly. The goal is to put a
 broker API in between: hosts authenticate to the broker, never to the Kubernetes API itself, and
 the broker - holding the one genuinely create-authorized credential - is what actually calls
-`create`/`patch`. This closes the `create`-cannot-be-scoped-by-name gap above completely (an
-application-level check, not Kubernetes RBAC, can enforce "identity X may only request record
-X"), and means no host needs cluster network reachability, a cluster CA certificate, or its own
-Kubernetes RBAC objects at all. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md)
-for the target-state diagrams and open questions - nothing here is decided or built yet.
+`create`/`patch`.
+
+This closes the `create`-cannot-be-scoped-by-name gap above completely (an application-level
+check, not Kubernetes RBAC, can enforce "identity X may only request record X"), and means no
+host needs cluster network reachability, a cluster CA certificate, or its own Kubernetes RBAC
+objects at all.
+
+See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md) for the target-state diagrams
+and open questions - nothing here is decided or built yet.
 
 ## Layout
 
@@ -132,9 +154,10 @@ systemd/                     Unit + encrypted-credential provisioning for runnin
 scripts/provision_credential.py   Encrypts a secret with systemd-creds (TPM2-bound if available)
 ```
 
-**Status:** see the confirmation at the top of this file. What has NOT yet been done: a systemd
-service install (the daemon so far only ran manually, via a venv), and the `mtls` strategy's
-cluster-level trust (see "Authentication" above).
+**Status:** see the confirmation at the top of this file.
+
+What has NOT yet been done: a systemd service install (the daemon so far only ran manually, via
+a venv), and the `mtls` strategy's cluster-level trust (see "Authentication" above).
 
 ## Open points
 

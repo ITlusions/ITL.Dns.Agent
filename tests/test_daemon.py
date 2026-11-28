@@ -21,7 +21,7 @@ def test_main_raises_when_settings_are_not_configured(monkeypatch: pytest.Monkey
 def test_main_skips_the_api_call_when_nothing_changed(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Test that main() never touches the backend when the state file already matches."""
     state_path = tmp_path / 'state.json'
-    write_registered_state(str(state_path), RegisteredState('test-host', 'k8s.int.itlusions.nl', '10.99.2.192'))
+    write_registered_state(str(state_path), RegisteredState('test-host', 'k8s.int.itlusions.nl', '203.0.113.50'))
 
     monkeypatch.setenv('AUTH_STRATEGY', 'service_account_token')
     monkeypatch.setenv('SERVICE_ACCOUNT_TOKEN_PATH', '/etc/itl-dns-agent/token')
@@ -30,7 +30,7 @@ def test_main_skips_the_api_call_when_nothing_changed(monkeypatch: pytest.Monkey
     monkeypatch.setenv('DNS_ENDPOINT_NAMESPACE', 'external-dns')
     monkeypatch.setenv('STATE_FILE_PATH', str(state_path))
     monkeypatch.setattr(hostinfo, 'read_hostname_and_domain', lambda: ('test-host', 'k8s.int.itlusions.nl'))
-    monkeypatch.setattr(hostinfo, 'read_primary_ipv4_address', lambda: '10.99.2.192')
+    monkeypatch.setattr(hostinfo, 'read_primary_ipv4_address', lambda: '203.0.113.50')
 
     def fail_if_called(self, hostname, domain, ip_address):
         msg = 'upsert_a_record should not have been called'

@@ -49,14 +49,14 @@ def test_upsert_a_record_creates_a_dns_endpoint_for_a_new_host() -> None:
     fake_api = FakeCustomObjectsApi()
     backend = make_backend(fake_api)
 
-    backend.upsert_a_record('test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
+    backend.upsert_a_record('test-host', 'k8s.int.itlusions.nl', '203.0.113.50')
 
     assert len(fake_api.created_bodies) == 1
     assert len(fake_api.patched_bodies) == 0
     endpoint = fake_api.created_bodies[0]['spec']['endpoints'][0]
     assert endpoint['dnsName'] == 'test-host.k8s.int.itlusions.nl'
     assert endpoint['recordType'] == 'A'
-    assert endpoint['targets'] == ['10.99.2.192']
+    assert endpoint['targets'] == ['203.0.113.50']
     assert fake_api.created_bodies[0]['metadata']['name'] == 'test-host'
 
 
@@ -65,9 +65,9 @@ def test_upsert_a_record_patches_an_already_existing_dns_endpoint() -> None:
     fake_api = FakeCustomObjectsApi(fail_create_with_conflict=True)
     backend = make_backend(fake_api)
 
-    backend.upsert_a_record('test-host', 'k8s.int.itlusions.nl', '10.99.2.192')
+    backend.upsert_a_record('test-host', 'k8s.int.itlusions.nl', '203.0.113.50')
 
     assert len(fake_api.created_bodies) == 0
     assert len(fake_api.patched_bodies) == 1
     endpoint = fake_api.patched_bodies[0]['spec']['endpoints'][0]
-    assert endpoint['targets'] == ['10.99.2.192']
+    assert endpoint['targets'] == ['203.0.113.50']

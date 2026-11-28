@@ -292,7 +292,7 @@ def main() -> None:
     """Parse arguments and run the full onboarding-and-install flow."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('hostname', help="The host's short hostname (must match its DNS search domain)")
-    parser.add_argument('ssh_target', help='SSH destination for the host, e.g. user@10.99.2.192')
+    parser.add_argument('ssh_target', help='SSH destination for the host, e.g. user@203.0.113.50')
     parser.add_argument('--namespace', default='external-dns')
     parser.add_argument(
         '--interval', type=int, default=15, metavar='MINUTES',
