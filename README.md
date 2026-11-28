@@ -119,29 +119,32 @@ claimed yet, but can never overwrite an *existing* record belonging to another h
 host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNSZone-CRD backend
 (part of `ITL.Operator.CoreDNS.Manager`, which is not running).
 
-### Target architecture: closing the create-scoping gap (goal, not yet built)
+### Target architecture: the agent must always speak to an API in front of Kubernetes (goal, not yet built)
 
 Everything above describes hosts calling the Kubernetes API directly, with `create` granted
-unscoped by name (the accepted trade-off above). Three designs exist to close that gap properly,
-none built yet:
+unscoped by name (the accepted trade-off above). **Required**: that direct access goes away
+entirely - the agent must always speak to a broker API in front of Kubernetes, never to the
+Kubernetes API itself. Two designs satisfy this, neither built yet:
 
-- **Preferred: a `ValidatingAdmissionPolicy`**. A native Kubernetes resource (CEL-based admission
-  control, GA since 1.30 - the ITL Talos cluster already runs a version that supports it)
-  compares the request's authenticated identity against the object name being created/patched,
-  and rejects a mismatch. No new service, no new credential, no change to how hosts talk to the
-  Kubernetes API at all. See [7.3](docs/7-target-architecture/7.3-validating-admission-policy.md).
 - **A broker API**: hosts authenticate to a broker, never to the Kubernetes API itself, and the
   broker - holding the one genuinely create-authorized credential - is what actually calls
-  `create`/`patch`. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md).
+  `create`/`patch`. Crucially, the broker *derives* the record name from the host's verified
+  identity rather than reading a client-supplied name field, so there is no code path left where
+  a bug could let the name and the identity drift apart. See
+  [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md).
 - **The same broker, plus an independent admission webhook**: the broker still makes every
-  `create`/`patch` call, but also signs a short-lived claim it attaches to each write, and a
-  `ValidatingWebhookConfiguration` independently verifies that claim on every write - including
-  the broker's own - as defense-in-depth against a bug or partial compromise in the broker
-  itself. See [7.2](docs/7-target-architecture/7.2-signed-admission.md).
+  `create`/`patch` call (the same identity-derived name, same as 7.1), but also signs a
+  short-lived claim it attaches to each write, and a `ValidatingWebhookConfiguration`
+  independently verifies that claim on every write - including the broker's own - as
+  defense-in-depth against a bug or partial compromise in the broker itself. See
+  [7.2](docs/7-target-architecture/7.2-signed-admission.md).
 
-7.1 and 7.2 are kept documented as the more general pattern (useful if the goal ever expands
-beyond just name-matching), not because either is the recommended path over 7.3 today. Nothing
-here is decided or built yet.
+A third design - a native `ValidatingAdmissionPolicy`, no new service at all - was considered and
+**rejected**: it enforces the same per-identity guarantee, but keeps hosts talking directly to
+the Kubernetes API, which the requirement above rules out regardless of how clean the enforcement
+mechanism otherwise is. Kept documented at
+[7.3](docs/7-target-architecture/7.3-validating-admission-policy.md) for the technique, not as a
+candidate. Nothing in 7.1 or 7.2 is decided or built yet.
 
 ## Layout
 

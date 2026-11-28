@@ -30,9 +30,11 @@ For `AUTH_STRATEGY=mtls` (not usable yet - see the main README's open points): t
 naming the credential `client-key` and pointing at the private key half of the certificate
 instead.
 
-`--with-key=auto` (inside `provision_credential.py`) binds the encrypted credential to a TPM2 key
-if this host has one, or to a host-only key (`/var/lib/systemd/...`) if it does not -
-`systemd-analyze has-tpm2` shows which. Either way, the plaintext only ever exists transiently in
+`provision_credential.py` checks `systemd-analyze has-tpm2` itself and binds the encrypted
+credential to a TPM2 key (`--with-key=tpm2+host`) if this host has one, or to a host-only key
+(`--with-key=host`, `/var/lib/systemd/...`) if it does not - see
+[docs/4.1](../docs/4-credential-storage/4.1-systemd-creds.md) for why `--with-key=auto` turned
+out not to do this reliably on its own. Either way, the plaintext only ever exists transiently in
 `$CREDENTIALS_DIRECTORY` while the service is running, never on disk permanently and never in the
 process environment.
 
