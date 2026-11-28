@@ -48,9 +48,9 @@ into the RFC2136 update.
 flowchart LR
     Daemon["ITL.Dns.Agent\n(on the machine)"]
     K8sAPI["Kubernetes API\n(ITL Talos cluster)"]
-    Daemon -->|ServiceAccount token\n(confirmed working)\nor mTLS (not yet)| K8sAPI
+    Daemon -->|"ServiceAccount token\n(confirmed working)\nor mTLS (not yet)"| K8sAPI
     K8sAPI --> ExternalDNS["external-dns\n(crd source, already running)"]
-    ExternalDNS -->|RFC2136 + TSIG\n(externaldns-int)| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
+    ExternalDNS -->|"RFC2136 + TSIG\n(externaldns-int)"| Bind["BIND9 (pandora)\nzone k8s.int.itlusions.nl"]
 ```
 
 ### Authentication: a pluggable strategy, not a single fixed one
