@@ -27,3 +27,4 @@ Numbered by topic, folders as `N-topic/`, files as `N.M-title.md` (the conventio
 - [7-target-architecture](7-target-architecture)
   - [7.1 Broker API (goal, not yet built)](7-target-architecture/7.1-broker-api.md)
   - [7.2 Broker + independent admission webhook (alternative goal, not yet built)](7-target-architecture/7.2-signed-admission.md)
+  - [7.3 ValidatingAdmissionPolicy (preferred goal, not yet built)](7-target-architecture/7.3-validating-admission-policy.md)

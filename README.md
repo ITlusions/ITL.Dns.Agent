@@ -122,9 +122,14 @@ host, exactly the problem the `DNSEndpoint` route avoids) and the Kubernetes DNS
 ### Target architecture: closing the create-scoping gap (goal, not yet built)
 
 Everything above describes hosts calling the Kubernetes API directly, with `create` granted
-unscoped by name (the accepted trade-off above). Two goals exist to close that gap properly,
-neither built yet:
+unscoped by name (the accepted trade-off above). Three designs exist to close that gap properly,
+none built yet:
 
+- **Preferred: a `ValidatingAdmissionPolicy`**. A native Kubernetes resource (CEL-based admission
+  control, GA since 1.30 - the ITL Talos cluster already runs a version that supports it)
+  compares the request's authenticated identity against the object name being created/patched,
+  and rejects a mismatch. No new service, no new credential, no change to how hosts talk to the
+  Kubernetes API at all. See [7.3](docs/7-target-architecture/7.3-validating-admission-policy.md).
 - **A broker API**: hosts authenticate to a broker, never to the Kubernetes API itself, and the
   broker - holding the one genuinely create-authorized credential - is what actually calls
   `create`/`patch`. See [7.1 Broker API](docs/7-target-architecture/7.1-broker-api.md).
@@ -134,7 +139,9 @@ neither built yet:
   the broker's own - as defense-in-depth against a bug or partial compromise in the broker
   itself. See [7.2](docs/7-target-architecture/7.2-signed-admission.md).
 
-Nothing here is decided or built yet.
+7.1 and 7.2 are kept documented as the more general pattern (useful if the goal ever expands
+beyond just name-matching), not because either is the recommended path over 7.3 today. Nothing
+here is decided or built yet.
 
 ## Layout
 
